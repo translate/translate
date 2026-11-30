@@ -3,6 +3,8 @@ import sys
 from io import BytesIO, StringIO
 from pathlib import Path
 
+import pytest
+
 from translate.storage import ini
 
 from . import test_monolingual
@@ -38,6 +40,47 @@ class TestINIUnit(test_monolingual.TestMonolingualUnit):
 
 class TestINIStore(test_monolingual.TestMonolingualStore):
     StoreClass = ini.inifile
+
+    @pytest.mark.parametrize("newline", [b"\n", b"\r\n"], ids=["lf", "crlf"])
+    @pytest.mark.parametrize(
+        ("dialect", "serialized_value"),
+        [
+            ("default", b"First line\n        Second line\n        Third line"),
+            ("inno", b"First line%nSecond line%nThird line"),
+        ],
+        ids=["default", "inno"],
+    )
+    def test_normalizes_value_newlines(
+        self, newline: bytes, dialect: str, serialized_value: bytes
+    ) -> None:
+        content = newline.join([b"[section]", b"edited=old", b"unrelated=keep", b""])
+        store = self.StoreClass(content, dialect=dialect)
+        target = "First line\rSecond line\r\nThird line"
+        edited = store.units[0]
+        edited.target = target
+        added = store.addsourceunit(target)
+        added.addlocation("[section]added")
+
+        output = bytes(store)
+        value = serialized_value.replace(b"\n", newline)
+        assert output == newline.join(
+            [
+                b"[section]",
+                b"edited=" + value,
+                b"unrelated=keep",
+                b"added = " + value,
+                b"",
+            ]
+        )
+        assert edited.target == added.target == target
+
+        reloaded = self.StoreClass(output, dialect=dialect)
+        normalized = "First line\nSecond line\nThird line"
+        assert [(unit.location, unit.target) for unit in reloaded.units] == [
+            ("[section]edited", normalized),
+            ("[section]unrelated", "keep"),
+            ("[section]added", normalized),
+        ]
 
     def test_serialize(self) -> None:
         content = b"[default]\nkey=None"
