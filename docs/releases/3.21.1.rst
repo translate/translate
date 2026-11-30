@@ -1,0 +1,33 @@
+Translate Toolkit 3.21.1
+************************
+
+*Released on 30 November 2026*
+
+This release fixes concurrent parsing and improves GNU gettext compatibility.
+It also adds per-string translation conflict reports to ``poconflicts``.
+
+Changes
+=======
+
+Formats and Converters
+----------------------
+
+- Make independent parses thread-safe for CPO, HTML, INI, Markdown and MDX,
+  PHP, and Windows resource files. Keep extraction limits independent across
+  copied contexts.
+- Read and write the ``\a``, ``\b``, ``\f``, and ``\v`` escapes in the
+  Python PO parser to match GNU gettext.
+
+Other
+-----
+
+- Use ``poconflicts --per-string`` to write a separate numbered PO report for
+  each complete conflicting string.
+- Update development and CI tools.
+
+Contributors
+============
+
+This release was made possible by the following contributors:
+
+Michal Čihař, Mohamedehab998, zzoraemon043
