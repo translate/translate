@@ -105,6 +105,9 @@ class MarkdownFile(base.TranslationStore[MarkdownUnit]):
         lookup_callback=None,
         max_yaml_nodes: int | None = DEFAULT_MAX_YAML_NODES,
         max_yaml_units: int | None = DEFAULT_MAX_YAML_UNITS,
+        *,
+        location_lookup_callback: Callable[[str, str | None], str | None] | None = None,
+        location_filename: str | None = None,
     ) -> None:
         """
         Construct a new object instance.
@@ -139,9 +142,17 @@ class MarkdownFile(base.TranslationStore[MarkdownUnit]):
             values, including repeated visits through aliases; None disables it.
         :param max_yaml_units: maximum units extracted from YAML front matter;
             None disables it.
+        :param location_lookup_callback: optional lookup by source and extraction
+          location, returning None for a miss. Takes precedence over source-only callbacks.
+        :param location_filename: override the input filename used in locations.
         """
         base.TranslationStore.__init__(self)
-        self.filename = getattr(inputfile, "name", None)
+        self.filename = (
+            getattr(inputfile, "name", None)
+            if location_filename is None
+            else location_filename
+        )
+        self.location_lookup_callback = location_lookup_callback
         self.callback = callback or self._dummy_callback
         self._last_translation: tuple[str, str] | None = None
         self.lookup_callback = (
@@ -204,7 +215,7 @@ class MarkdownFile(base.TranslationStore[MarkdownUnit]):
                     unit.addlocation(f"{self.filename}:1")
                 unit.setdocpath("frontmatter[1]")
                 self.addunit(unit)
-                front_matter = self.callback(front_matter)
+                front_matter = self._translate_at_location(front_matter, unit)
             lines = lines[front_matter_end + 1 :]
 
         renderer = TranslatingMarkdownRenderer(
@@ -212,6 +223,11 @@ class MarkdownFile(base.TranslationStore[MarkdownUnit]):
             max_line_length=self.max_line_length,
             extract_code_blocks=self.extract_code_blocks,
             lookup_callback=self.lookup_callback,
+            location_lookup_callback=(
+                self._lookup_body_translation
+                if self.location_lookup_callback is not None
+                else None
+            ),
             no_placeholders=self.no_placeholders,
         )
         self.filesrc = front_matter + renderer.render(lines)
@@ -288,7 +304,7 @@ class MarkdownFile(base.TranslationStore[MarkdownUnit]):
                 unit.addlocation(f"{self.filename}:1")
             unit.setdocpath("frontmatter[1]")
             self.addunit(unit)
-            return self.callback(front_matter)
+            return self._translate_at_location(front_matter, unit)
 
         if data is None:
             # Empty or comment-only front matter: nothing to translate. Re-emit
@@ -374,7 +390,7 @@ class MarkdownFile(base.TranslationStore[MarkdownUnit]):
         else:
             unit.addlocation(path)
         unit.setdocpath(path)
-        translated = self.callback(content)
+        translated = self._translate_at_location(content, unit)
 
         if is_block:
             new_value = type(value)(translated + trailing_newlines)
@@ -411,6 +427,21 @@ class MarkdownFile(base.TranslationStore[MarkdownUnit]):
             translation = self.callback(text)
         return translation if translation != text else None
 
+    def _lookup_body_translation(self, text: str, path: str) -> str | None:
+        assert self.location_lookup_callback is not None
+        return self.location_lookup_callback(
+            text.strip(), f"{self.filename or ''}{path}"
+        )
+
+    def _translate_at_location(self, text: str, unit: MarkdownUnit) -> str:
+        if self.location_lookup_callback is None:
+            return self.callback(text)
+        locations = unit.getlocations()
+        translation = self.location_lookup_callback(
+            text, locations[0] if locations else None
+        )
+        return text if translation is None else translation
+
     def _translate_callback(self, text: str, path: list[str], docpath: str = "") -> str:
         text = text.strip()
         if not text:
@@ -424,7 +455,7 @@ class MarkdownFile(base.TranslationStore[MarkdownUnit]):
             unit.setdocpath(docpath)
 
         # return translated text
-        translation = self.callback(text)
+        translation = self._translate_at_location(text, unit)
         self._last_translation = text, translation
         return translation
 
@@ -449,10 +480,12 @@ class TranslatingMarkdownRenderer:
         max_line_length: int | None = None,
         extract_code_blocks: bool = True,
         lookup_callback: Callable[[str], str | None] | None = None,
+        location_lookup_callback: Callable[[str, str], str | None] | None = None,
         no_placeholders: bool = False,
     ) -> None:
         self.translate_callback = translate_callback
         self.lookup_callback = lookup_callback
+        self.location_lookup_callback = location_lookup_callback
         self.max_line_length = max_line_length
         self.bypass = False
         self.no_placeholders = no_placeholders
@@ -561,6 +594,13 @@ class TranslatingMarkdownRenderer:
             return [*nodes[:-1], node], suffix
         return nodes[:-1], suffix
 
+    def _lookup_translation(self, source: str) -> str | None:
+        if self.location_lookup_callback is not None:
+            return self.location_lookup_callback(source, self.path[0])
+        if self.lookup_callback is not None:
+            return self.lookup_callback(source)
+        return None
+
     def _lookup_heading_translation(
         self, source: str, translation: str, suffix: str
     ) -> tuple[str, bool]:
@@ -569,19 +609,15 @@ class TranslatingMarkdownRenderer:
             # An identity target is still a successful lookup. Only use the
             # secondary lookup to check presence: the primary callback may have
             # selected a different occurrence of a duplicated source.
-            return translation, translation != source or (
-                self.lookup_callback is not None
-                and self.lookup_callback(source) is not None
+            return translation, (
+                translation != source or self._lookup_translation(source) is not None
             )
         if translation != source:
             translated_title, _translated_suffix = _split_explicit_heading_id(
                 translation
             )
             return translated_title, True
-        if self.lookup_callback is None:
-            return translation, False
-
-        current_translation = self.lookup_callback(source)
+        current_translation = self._lookup_translation(source)
         if current_translation is not None:
             current_title, _current_suffix = _split_explicit_heading_id(
                 current_translation
@@ -589,7 +625,7 @@ class TranslatingMarkdownRenderer:
             return current_title, True
 
         legacy_source = source + suffix
-        legacy_translation = self.lookup_callback(legacy_source)
+        legacy_translation = self._lookup_translation(legacy_source)
         if legacy_translation is None:
             return translation, False
 
@@ -1049,7 +1085,7 @@ class TranslatingMarkdownRenderer:
         try_legacy_breaks: bool,
     ) -> tuple[str, list[Fragment]] | None:
         """Check expanded keys and keys that used hard breaks beside HTML."""
-        if self.lookup_callback is None:
+        if self.lookup_callback is None and self.location_lookup_callback is None:
             return None
 
         checked = {source, source + heading_suffix}
@@ -1074,7 +1110,7 @@ class TranslatingMarkdownRenderer:
                     if candidate in checked:
                         continue
                     checked.add(candidate)
-                    target = self.lookup_callback(candidate)
+                    target = self._lookup_translation(candidate)
                     if target is None:
                         continue
                     if heading_suffix:

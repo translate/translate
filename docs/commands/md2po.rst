@@ -7,6 +7,10 @@ md2po, po2md
 
 Convert translatable items in Markdown text to the PO format. Insert translated text into Markdown templates.
 
+Source paths in PO references and generated contexts are relative to the working
+directory. Run ``md2po`` and ``po2md`` from the same directory when matching
+translations to a template.
+
 .. _md2po#usage:
 
 Usage

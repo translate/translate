@@ -9,6 +9,10 @@ txt2po allows you to use the same principles of PO files with normal text
 files.  In PO only items that change are marked fuzzy and only new items need
 to be translated, unchanged items remain unchanged for the translation.
 
+Source paths in PO references and generated contexts are relative to the working
+directory. Run ``txt2po`` and ``po2txt`` from the same directory when matching
+translations to a template.
+
 .. _txt2po#usage:
 
 Usage

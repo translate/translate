@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import re
+from functools import partial
 from typing import TYPE_CHECKING
 
 from translate.storage._markdown_parser import ATX_HEADING
@@ -31,7 +32,7 @@ from translate.storage.markdown import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
 _COMPONENT_NAME = r"[A-Z][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*"
 _ATTRIBUTE_NAME = r"[A-Za-z_:][A-Za-z0-9_.:-]*"
@@ -85,6 +86,9 @@ class MDXFile(MarkdownFile):
         frontmatter_translate_values=False,
         no_placeholders=False,
         lookup_callback=None,
+        *,
+        location_lookup_callback: Callable[[str, str | None], str | None] | None = None,
+        location_filename: str | None = None,
     ) -> None:
         """Construct an MDX store with the same options as MarkdownFile."""
         self._mdx_blocks: dict[str, tuple[str, int]] = {}
@@ -96,6 +100,8 @@ class MDXFile(MarkdownFile):
             inputfile=inputfile,
             callback=callback,
             lookup_callback=lookup_callback,
+            location_lookup_callback=location_lookup_callback,
+            location_filename=location_filename,
             max_line_length=max_line_length,
             extract_code_blocks=extract_code_blocks,
             extract_frontmatter=extract_frontmatter,
@@ -245,9 +251,15 @@ class MDXFile(MarkdownFile):
 
         indent = self._common_child_indent(child_lines)
         dedented_lines = [line[indent:] for line in child_lines]
+        first_line = opening_index + 2
         child_store = MarkdownFile(
             callback=self.callback,
             lookup_callback=self.lookup_callback,
+            location_lookup_callback=(
+                partial(self._lookup_child_translation, first_line)
+                if self.location_lookup_callback is not None
+                else None
+            ),
             max_line_length=self.max_line_length,
             extract_code_blocks=self.extract_code_blocks,
             extract_frontmatter=False,
@@ -255,11 +267,23 @@ class MDXFile(MarkdownFile):
         )
         child_store.parse("\n".join(dedented_lines).encode())
 
-        self._copy_child_units(child_store, opening_index + 2)
+        self._copy_child_units(child_store, first_line)
         rendered_children = self._reindent(child_store.filesrc, " " * indent)
         if rendered_children and not rendered_children.endswith("\n"):
             rendered_children += "\n"
         return f"{translated_opening}\n{rendered_children}{closing}"
+
+    def _child_location(self, first_line: int, relative_line: int) -> str:
+        return f"{self.filename or ''}:{first_line + relative_line - 1}"
+
+    def _lookup_child_translation(
+        self, first_line: int, source: str, location: str | None
+    ) -> str | None:
+        assert self.location_lookup_callback is not None
+        relative_line = int(location.removeprefix(":")) if location else 1
+        return self.location_lookup_callback(
+            source, self._child_location(first_line, relative_line)
+        )
 
     def _copy_child_units(self, child_store: MarkdownFile, first_line: int) -> None:
         """Copy isolated Markdown units into this store with absolute locations."""
@@ -267,7 +291,7 @@ class MDXFile(MarkdownFile):
         for child_unit in child_store.units:
             unit = self.addsourceunit(child_unit.source)
             relative_line = self._unit_source_line(child_unit) or 1
-            unit.addlocation(f"{self.filename or ''}:{first_line + relative_line - 1}")
+            unit.addlocation(self._child_location(first_line, relative_line))
             child_path = child_unit.getdocpath()
             unit.setdocpath(
                 f"{path_prefix}/{child_path}" if child_path else path_prefix
@@ -319,7 +343,7 @@ class MDXFile(MarkdownFile):
         unit = self.addsourceunit(value)
         unit.addlocation(f"{self.filename or ''}:{line_number}")
         unit.setdocpath(f"jsx-attr[{self._jsx_attr_counter}]/{component}.@{attribute}")
-        return self.callback(value)
+        return self._translate_at_location(value, unit)
 
     @staticmethod
     def _escape_attribute(value: str, quote: str, *, changed: bool) -> str:

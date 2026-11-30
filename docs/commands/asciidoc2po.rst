@@ -7,6 +7,10 @@ asciidoc2po, po2asciidoc
 
 Convert translatable items in AsciiDoc text to the PO format. Insert translated text into AsciiDoc templates.
 
+Source paths in PO references and generated contexts are relative to the working
+directory. Run ``asciidoc2po`` and ``po2asciidoc`` from the same directory when matching
+translations to a template.
+
 .. _asciidoc2po#usage:
 
 Usage
