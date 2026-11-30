@@ -1643,26 +1643,33 @@ class TranslationStore(Generic[U]):
 
     def savefile(self, storefile) -> None:
         """Write the string representation to the given file (or filename)."""
-        if isinstance(storefile, str):
+        self._write_savefile(storefile, self.serialize)
+
+    def _write_savefile(self, storefile, write: Callable[[IO[bytes]], object]) -> None:
+        if isinstance(storefile, (str, os.PathLike)):
             storefile = open(storefile, "wb")
         self.fileobj = storefile
         self._assignname()
-        self.serialize(storefile)
-        storefile.close()
+        try:
+            write(storefile)
+        finally:
+            storefile.close()
+
+    def _get_save_filename(self) -> str:
+        fileobj = getattr(self, "fileobj", None)
+        if fileobj:
+            fileobj.close()
+            filename = getattr(fileobj, "name", getattr(fileobj, "filename", None))
+        else:
+            filename = getattr(self, "filename", None)
+        if not filename:
+            raise ValueError("No file or filename to save to")
+        return filename
 
     def save(self) -> None:
         """Save to the file that data was originally read from, if available."""
-        fileobj = getattr(self, "fileobj", None)
-        if not fileobj:
-            if hasattr(self, "filename"):
-                fileobj = open(self.filename, "wb")
-        else:
-            fileobj.close()
-            filename = getattr(fileobj, "name", getattr(fileobj, "filename", None))
-            if not filename:
-                raise ValueError("No file or filename to save to")
-            fileobj = open(filename, "wb")
-        self.savefile(fileobj)
+        with open(self._get_save_filename(), "wb") as fileobj:
+            self.savefile(fileobj)
 
     @classmethod
     def _from_handle(cls, storehandle):

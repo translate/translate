@@ -80,10 +80,12 @@ formats = {
 }
 
 
+class PO2SubOptionParser(convert.ConvertOptionParser):
+    buffer_output = True
+
+
 def main(argv=None) -> None:
-    parser = convert.ConvertOptionParser(
-        formats, usetemplates=True, description=__doc__
-    )
+    parser = PO2SubOptionParser(formats, usetemplates=True, description=__doc__)
     parser.add_encoding_option(
         help_text="override the encoding of the subtitle template and output"
     )
