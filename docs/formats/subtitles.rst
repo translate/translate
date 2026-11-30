@@ -32,6 +32,10 @@ Format support is provided by `aeidon <https://pypi.org/project/aeidon/>`_ libra
 Further enhancement of format support in aeidon will directly
 benefit our conversion ability.
 
+When writing SubRip, MicroDVD, SSA, or ASS, the toolkit normalizes line
+endings within each cue. For SubRip it also removes blank lines within the
+cue and rejects text lines that would be read as subtitle timing information.
+
 .. _subtitles#usage:
 
 Usage

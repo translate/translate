@@ -38,6 +38,19 @@ def test_validate_id_rejects_xml_unsafe_controls() -> None:
     unit.validate_id("name\twith\nwhitespace\r")
 
 
+def test_save_passes_binary_handle_to_override(tmp_path) -> None:
+    class CustomStore(base.TranslationStore):
+        def savefile(self, storefile) -> None:
+            storefile.write(b"saved")
+
+    path = tmp_path / "output"
+    store = CustomStore()
+    store.filename = str(path)
+    store.save()
+
+    assert path.read_bytes() == b"saved"
+
+
 def headerless_len(units):
     """Return count of translatable (non header) units."""
     return len(list(filter(lambda x: not x.isheader(), units)))
