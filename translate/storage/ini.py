@@ -169,6 +169,9 @@ class inifile(base.TranslationStore):
     def serialize(self, out) -> None:
         outinifile = self._inifile or _ToolkitINIConfig(optionxformvalue=str)
         for unit in self.units:
+            # iniparse and the Inno dialect only handle LF as a value newline.
+            target = str(unit.target).replace("\r\n", "\n").replace("\r", "\n")
+            value = self._dialect.escape(target)
             for location in unit.getlocations():
                 match = location_re.match(location)
                 if match is None:
@@ -177,7 +180,6 @@ class inifile(base.TranslationStore):
                 else:
                     section = match.groupdict()["section"]
                     entry = match.groupdict()["entry"]
-                value = self._dialect.escape(unit.target)
                 cast("INISection | Undefined", outinifile[section])[entry] = value
         if outinifile:
             output = self._normalize_newlines(str(outinifile))
