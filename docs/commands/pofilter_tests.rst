@@ -758,8 +758,8 @@ translated.
 
 The translation must retain the sequence of full element names, including
 namespace prefixes, and the same opening, closing and self-closing tags.
-Repeated tags of the same kind can exchange positions, provided their
-non-translatable attributes stay together.
+Sibling tags with the same nested tag structure can exchange positions.
+Their non-translatable attributes must move with their descendants.
 
 The check ignores tags or things that look like tags that cover the whole
 string e.g. "<Error>" but will produce false positives for things like "An

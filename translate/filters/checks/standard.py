@@ -20,7 +20,6 @@
 """The standard set of checks for (source, target) translation pairs."""
 
 import re
-from collections import Counter
 
 from translate.filters import decoration, helpers, prefilters, spelling
 from translate.filters.checks.checker import TranslationChecker
@@ -28,6 +27,7 @@ from translate.filters.checks.exceptions import FilterFailure, SeriousFilterFail
 from translate.filters.checks.tags import (
     TagProperty,
     intuplelist,
+    match_reordered_tags,
     tag_re,
     tagproperties,
 )
@@ -1272,8 +1272,8 @@ class StandardChecker(TranslationChecker):
         then either the tag is missing or it was mistakenly translated by the
         translator, both of which are errors.
 
-        Repeated tags may exchange positions while retaining the same tag-name
-        sequence. Each tag's non-translatable attributes must stay together.
+        Sibling tags with the same nested tag structure can exchange positions.
+        Each tag's non-translatable attributes move with its descendants.
 
         The check ignores tags or things that look like tags that cover the
         whole string e.g. ``<Error>`` but will produce false positives for
@@ -1301,9 +1301,7 @@ class StandardChecker(TranslationChecker):
 
             filtered1 = normalized_tags(tags1)
             filtered2 = normalized_tags(tags2)
-            if [tag[0] for tag in filtered1] != [
-                tag[0] for tag in filtered2
-            ] or Counter(filtered1) != Counter(filtered2):
+            if not match_reordered_tags(filtered1, filtered2):
                 raise FilterFailure("Different XML tags")
         else:
             # No tags in str1, let's just check that none were added in str2.
