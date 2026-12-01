@@ -41,6 +41,74 @@ class TestINIUnit(test_monolingual.TestMonolingualUnit):
 class TestINIStore(test_monolingual.TestMonolingualStore):
     StoreClass = ini.inifile
 
+    @pytest.mark.parametrize("dialect", ["default", "inno"])
+    @pytest.mark.parametrize(
+        "key",
+        [
+            "[section]new\rkey",
+            "[section]new\nkey",
+            "[section]new\r\nkey",
+            "[sec\rtion]new",
+            "[sec\ntion]new",
+            "[section]",
+            "[section]%comment",
+            "[section]#comment",
+            "[section];comment",
+            "[section]new=key",
+            "[section]new:key",
+            "[section] new",
+            "[section]new ",
+            "[section]__name__",
+            "[DEFAULT]new",
+            "",
+        ],
+    )
+    def test_rejects_unrepresentable_keys(self, dialect: str, key: str) -> None:
+        content = b"[section]\nexisting=keep\n"
+        store = self.StoreClass(content, dialect=dialect)
+        unit = store.units[0]
+
+        with pytest.raises(ValueError, match="INI key"):
+            unit.validate_id(key)
+        with pytest.raises(ValueError, match="INI key"):
+            unit.addlocation(key)
+        with pytest.raises(ValueError, match="INI key"):
+            unit.location = key
+
+        assert unit.location == "[section]existing"
+        assert bytes(store) == content
+
+    @pytest.mark.parametrize("dialect", ["default", "inno"])
+    def test_new_keys_round_trip(self, dialect: str) -> None:
+        content = b"[section]\nexisting]key=keep\n"
+        store = self.StoreClass(content, dialect=dialect)
+        unit = store.addsourceunit("new")
+        original_location = unit.location
+        unit.validate_id("[Sekce]Příliš]Key")
+        assert unit.location == original_location
+        unit.location = "[Sekce]Příliš]Key"
+        bare_unit = store.addsourceunit("bare")
+        bare_unit.addlocation("Bare Key")
+
+        output = bytes(store)
+        assert output.startswith(content)
+        reloaded = self.StoreClass(output, dialect=dialect)
+        assert [(unit.location, unit.target) for unit in reloaded.units] == [
+            ("[section]existing]key", "keep"),
+            ("[Sekce]Příliš]Key", "new"),
+            ("[default]Bare Key", "bare"),
+        ]
+
+    def test_preserves_parsed_key_that_fails_new_key_validation(self) -> None:
+        content = b"[section]\nexisting\x01key=keep\n"
+        store = self.StoreClass(content)
+        unit = store.units[0]
+
+        assert unit.location == "[section]existing\x01key"
+        with pytest.raises(ValueError, match="invalid control character"):
+            unit.validate_id(unit.location)
+        assert bytes(store) == content
+
     @pytest.mark.parametrize("newline", [b"\n", b"\r\n"], ids=["lf", "crlf"])
     @pytest.mark.parametrize(
         ("dialect", "serialized_value"),
