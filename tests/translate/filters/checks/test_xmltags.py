@@ -200,3 +200,57 @@ def test_xmltags_reordering_preserves_nesting() -> None:
         "<b><i>Nested</i></b>",
         "<b><i>Nested</b></i>",
     )
+
+
+@mark.parametrize(
+    ("first", "second"),
+    [
+        ("x-one", "x-two"),
+        ("ns:first", "ns:second"),
+        ("a:item", "b:item"),
+        ("x.one", "x.two"),
+    ],
+)
+def test_xmltags_reordering_preserves_full_element_names(
+    first: str, second: str
+) -> None:
+    check = checks.StandardChecker().xmltags
+    source = f'<{first} id="1"/><{second} id="2" />'
+    assert fails(check, source, f'<{first} id="2"/><{second} id="1" />')
+    assert fails(check, source, f'<{second} id="1"/><{first} id="2" />')
+    assert passes(
+        check,
+        f'<{first} id="1"/><{first} id="2" />',
+        f'<{first} id="2" /><{first} id="1"/>',
+    )
+
+
+@mark.parametrize("attribute", ["data-id", "ns:id", "data.id", "id"])
+def test_xmltags_reordering_preserves_attributes_after_ignored_attribute(
+    attribute: str,
+) -> None:
+    check = checks.StandardChecker().xmltags
+    source = (
+        f'<a xml-lang="en" href="one"\n{attribute} = "first"></a>'
+        f'<a xml-lang="en" href="two" {attribute}="second"></a>'
+    )
+    assert fails(
+        check,
+        source,
+        f'<a href="two" {attribute}="first"></a>'
+        f'<a href="one" {attribute}="second"></a>',
+    )
+    assert passes(
+        check,
+        source,
+        f'<a xml-lang="af" href="two" {attribute}="second"></a>'
+        f'<a href="one" {attribute}="first"></a>',
+    )
+
+
+def test_xmltags_checks_attributes_after_ignored_attribute() -> None:
+    assert fails(
+        checks.OpenOfficeChecker().xmltags,
+        '<img width="400" src="a.jpg">',
+        '<img width="500" src="b.jpg">',
+    )
