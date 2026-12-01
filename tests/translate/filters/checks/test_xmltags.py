@@ -202,6 +202,39 @@ def test_xmltags_reordering_preserves_nesting() -> None:
     )
 
 
+def test_xmltags_reordering_preserves_namespace_scope() -> None:
+    check = checks.StandardChecker().xmltags
+    assert fails(
+        check,
+        '<g xmlns:p="urn:x"><p:x/></g><g></g>',
+        '<g><p:x/></g><g xmlns:p="urn:x"></g>',
+    )
+    assert fails(
+        check,
+        '<g xmlns:p="urn:x"><p:x id="1"/></g><g xmlns:p="urn:y"><p:x id="2"/></g>',
+        '<g xmlns:p="urn:y"><p:x id="1"/></g><g xmlns:p="urn:x"><p:x id="2"/></g>',
+    )
+    assert passes(
+        check,
+        '<g xmlns:p="urn:x"><p:x id="1"/></g><g xmlns:p="urn:y"><p:x id="2"/></g>',
+        '<g xmlns:p="urn:y"><p:x id="2"/></g><g xmlns:p="urn:x"><p:x id="1"/></g>',
+    )
+
+
+def test_xmltags_reordering_stays_within_the_same_parent() -> None:
+    check = checks.StandardChecker().xmltags
+    assert fails(
+        check,
+        '<b><a href="one">one</a></b><i><a href="two">two</a></i>',
+        '<b><a href="two">two</a></b><i><a href="one">one</a></i>',
+    )
+    assert passes(
+        check,
+        '<p><a href="one">one</a><br><a href="two">two</a></p>',
+        '<p><a href="two">two</a><br><a href="one">one</a></p>',
+    )
+
+
 @mark.parametrize(
     ("first", "second"),
     [
