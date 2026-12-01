@@ -31,6 +31,7 @@ b : a string
 
 import re
 import uuid
+from configparser import ParsingError
 from io import StringIO
 from typing import TYPE_CHECKING, cast
 
@@ -53,7 +54,14 @@ except ImportError as error:
     raise ImportError("Missing iniparse library.") from error
 
 
-location_re = re.compile(r"\[(?P<section>.+)\](?P<entry>.+)")
+location_re = re.compile(r"\[(?P<section>[^\]]+)\](?P<entry>.+)")
+
+
+def _split_location(location: str) -> tuple[str, str]:
+    match = location_re.fullmatch(location)
+    if match is None:
+        return "default", location
+    return match["section"], match["entry"]
 
 
 class _ToolkitCommentLine(CommentLine):
@@ -115,12 +123,42 @@ class iniunit(base.TranslationUnit):
     def __init__(self, source=None, **kwargs) -> None:
         if source:
             self.source = source
-            self.location = f"[default]{hex(hash(source))}"
+            self._location = f"[default]{hex(hash(source))}"
         else:
-            self.location = f"[default]{uuid.uuid4()!s}"
+            self._location = f"[default]{uuid.uuid4()!s}"
         super().__init__(source)
 
-    def addlocation(self, location) -> None:
+    def validate_id(self, value: str) -> None:
+        """Check whether a proposed location preserves its section and option."""
+        super().validate_id(value)
+        if "\r" in value or "\n" in value:
+            raise ValueError("INI keys cannot contain line breaks")
+
+        section, entry = _split_location(value)
+        try:
+            config = _ToolkitINIConfig(
+                StringIO(f"[{section}]\n{entry} = value\n"), optionxformvalue=str
+            )
+        except ParsingError as error:
+            raise ValueError("INI key cannot be represented") from error
+
+        if list(config) == [section]:
+            options = cast("INISection", config[section])
+            if list(options) == [entry] and options[entry] == "value":
+                return
+        raise ValueError("INI key cannot be represented")
+
+    @property
+    def location(self) -> str:
+        return self._location
+
+    @location.setter
+    def location(self, value: str) -> None:
+        self.validate_id(value)
+        self._invalidate_store_indexes()
+        self._location = value
+
+    def addlocation(self, location: str) -> None:
         self.location = location
 
     def getlocations(self):
@@ -173,13 +211,7 @@ class inifile(base.TranslationStore):
             target = str(unit.target).replace("\r\n", "\n").replace("\r", "\n")
             value = self._dialect.escape(target)
             for location in unit.getlocations():
-                match = location_re.match(location)
-                if match is None:
-                    section = "default"
-                    entry = location
-                else:
-                    section = match.groupdict()["section"]
-                    entry = match.groupdict()["entry"]
+                section, entry = _split_location(location)
                 cast("INISection | Undefined", outinifile[section])[entry] = value
         if outinifile:
             output = self._normalize_newlines(str(outinifile))
@@ -220,4 +252,5 @@ class inifile(base.TranslationStore):
             for entry in section_data:
                 source = self._dialect.unescape(section_data[entry])
                 newunit = self.addsourceunit(source)
-                newunit.addlocation(f"[{section}]{entry}")
+                # Preserve parsed keys even if new keys would fail validation.
+                newunit._location = f"[{section}]{entry}"
