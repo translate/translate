@@ -37,7 +37,10 @@ _T = TypeVar("_T")
 # If a certain item is None, it indicates that it is relevant for all values of
 # the property/tag that is specified as None. A non-None value of "value"
 # indicates that the value of the attribute must be taken into account.
-common_ignoretags: list[TagProperty] = [(None, "xml-lang", None)]
+common_ignoretags: list[TagProperty] = [
+    (None, "xml-lang", None),
+    (None, "xml:lang", None),
+]
 common_canchangetags: list[TagProperty] = [
     ("img", "alt", None),
     (None, "title", None),

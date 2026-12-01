@@ -109,6 +109,19 @@ No s'ha pogut crear el servidor
     )
 
 
+@mark.parametrize(
+    "checker",
+    [checks.StandardChecker, checks.OpenOfficeChecker, checks.LibreOfficeChecker],
+)
+def test_xmltags_ignores_xml_lang(checker: type[checks.StandardChecker]) -> None:
+    check = checker().xmltags
+    source = '<span xml:lang="en" id="greeting">Hello</span>'
+    assert passes(check, source, '<span xml:lang="fr" id="greeting">Bonjour</span>')
+    assert passes(check, source, '<span id="greeting">Bonjour</span>')
+    assert passes(check, '<span id="greeting">Hello</span>', source)
+    assert fails(check, source, '<span xml:lang="fr" id="farewell">Bonjour</span>')
+
+
 def test_ooxmltags() -> None:
     """Tests the xml tags in OpenOffice.org translations for quality as done in gsicheck."""
     for ooochecker in (checks.OpenOfficeChecker(), checks.LibreOfficeChecker()):
