@@ -23,12 +23,15 @@ from __future__ import annotations
 
 import re
 
-# The name of the XML tag
-tagname_re = re.compile(r"<[\s]*([\w\/]*).*?(/)?[\s]*>", re.DOTALL)
+# Read names up to a markup delimiter, including namespace prefixes.
+_name = r"""[^\s/<>=!?"']"""
+tagname_re = re.compile(rf"<\s*(/?{_name}*).*?(/)?\s*>", re.DOTALL)
 
 # We allow escaped quotes, probably for old escaping style of OOo helpcontent
 # TODO: remove escaped strings once usage is audited
-property_re = re.compile(r""" (\w*)=((\\?".*?\\?")|(\\?'.*?\\?'))""")
+property_re = re.compile(
+    rf"""\s({_name}+)\s*=\s*((\\?".*?\\?")|(\\?'.*?\\?'))""", re.DOTALL
+)
 
 # The whole tag
 tag_re = re.compile(r"<[^>]+>")
@@ -81,19 +84,10 @@ def tagproperties(matches: list[str], ignore: list[TagProperty]) -> list[TagProp
         # Now we isolate the attribute pairs.
         pairs = property_re.findall(match)
 
-        for property, value, _a, _b in pairs:
+        for attribute, value, _a, _b in pairs:
             # Strip the quotes:
-            value = value[1:-1]
-
-            canignore = False
-
-            if (tag, property, value) in ignore or intuplelist(
-                (tag, property, value), ignore
-            ) != (tag, property, value):
-                canignore = True
-                break
-
-            if not canignore:
-                properties += [(tag, property, value)]
+            pair = (tag, attribute, value[1:-1])
+            if pair not in ignore and intuplelist(pair, ignore) == pair:
+                properties.append(pair)
 
     return properties

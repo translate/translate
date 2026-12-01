@@ -756,10 +756,10 @@ xmltags
 Checks that :doc:`XML/HTML <guide:guide/translation/html>` tags have not been
 translated.
 
-This check finds the number of tags in the source string and checks that the
-same number are in the translation.  If the counts don't match then either the
-tag is missing or it was mistakenly translated by the translator, both of which
-are errors.
+The translation must retain the sequence of full element names, including
+namespace prefixes, and the same opening, closing and self-closing tags.
+Repeated tags of the same kind can exchange positions, provided their
+non-translatable attributes stay together.
 
 The check ignores tags or things that look like tags that cover the whole
 string e.g. "<Error>" but will produce false positives for things like "An
