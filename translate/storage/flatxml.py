@@ -21,6 +21,7 @@
 from lxml import etree
 
 from translate.misc.xml_helpers import (
+    get_safe_xml_pull_parser,
     getText,
     namespaced,
     parse_xml,
@@ -28,6 +29,48 @@ from translate.misc.xml_helpers import (
     safely_set_text,
 )
 from translate.storage import base
+
+_XML_FEED_SIZE = 8 * 1024
+
+
+def _check_xml_structure(xml: str | bytes, value_name: str, max_units: int) -> None:
+    """Count units and other XML nodes before building the retained tree."""
+    limit = base.get_parse_structure_limit(max_units)
+    parser = get_safe_xml_pull_parser(("start", "end", "start-ns", "comment", "pi"))
+    events = parser.read_events()
+    depth = 0
+    structures = 0
+    units = 0
+    for start in range(0, len(xml), _XML_FEED_SIZE):
+        parser.feed(xml[start : start + _XML_FEED_SIZE])
+        for event, node in events:
+            if event == "start":
+                structures += 1 + len(node.attrib)
+                if depth == 1 and node.tag == value_name:
+                    units += 1
+                    if units > max_units:
+                        raise base.ParseError(
+                            "translation file exceeds the unit extraction limit"
+                        )
+                depth += 1
+            elif event == "end":
+                depth -= 1
+                if depth:
+                    node.clear()
+            else:
+                structures += 1
+
+            if structures > limit:
+                raise base.ParseError(
+                    f"flatXML exceeds the {limit} structure parse limit"
+                )
+            if (
+                event in {"end", "comment", "pi"}
+                and (parent := node.getparent()) is not None
+            ):
+                while node.getprevious() is not None:
+                    del parent[0]
+    parser.close()
 
 
 class FlatXMLUnit(base.TranslationUnit):
@@ -122,6 +165,7 @@ class FlatXMLFile(base.TranslationStore):
     """Class representing a flat XML file store."""
 
     UnitClass = FlatXMLUnit
+    _bound_parse_input = True
     _name = "Flat XML File"
     Mimetypes = ["text/xml"]
     Extensions = ["xml"]
@@ -211,9 +255,12 @@ class FlatXMLFile(base.TranslationStore):
             self.filename = getattr(xml, "name", "")
         if hasattr(xml, "read"):
             xml.seek(0)
-            posrc = xml.read()
-            xml = posrc
+            xml = self._read_parse_input(xml)
+        else:
+            self._check_parse_input_size(xml)
 
+        if (max_units := base.get_parsed_unit_limit()) is not None:
+            _check_xml_structure(xml, self.namespaced(self.value_name), max_units)
         self.root = parse_xml(xml, strip_cdata=False)
         self.document = self.root.getroottree()
         self.encoding = self.document.docinfo.encoding
@@ -228,13 +275,13 @@ class FlatXMLFile(base.TranslationStore):
             # been wrong/typo'd and need to be addressed in order to avoid
             # coming up empty when the file actually contains entries.
             value_name = self.namespaced(self.value_name)
-            matching_nodes = list(self.root.iterchildren(value_name))
-            assert matching_nodes, (
+            first_match = next(self.root.iterchildren(value_name), None)
+            assert first_match is not None, (
                 f"expected value name to be {value_name} but first node is {self.root[0].tag}"
             )
 
-            assert matching_nodes[0].get(self.key_name), (
-                f"expected key attribute to be {self.key_name}, found attribute(s): {','.join(matching_nodes[0].attrib)}"
+            assert first_match.get(self.key_name), (
+                f"expected key attribute to be {self.key_name}, found attribute(s): {','.join(first_match.attrib)}"
             )
 
         for entry in self.root:

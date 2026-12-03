@@ -21,7 +21,7 @@
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING, BinaryIO, TextIO
+from typing import TYPE_CHECKING, BinaryIO, Literal, TextIO
 from xml.parsers.expat import XML_PARAM_ENTITY_PARSING_NEVER, ParserCreate
 
 from lxml import etree
@@ -56,6 +56,19 @@ def get_safe_xml_parser(
         collect_ids=collect_ids,
         encoding=encoding,
         strip_cdata=strip_cdata,
+        resolve_entities=False,
+        no_network=True,
+    )
+
+
+def get_safe_xml_pull_parser(
+    events: tuple[Literal["start", "end", "start-ns", "end-ns", "comment", "pi"], ...],
+) -> etree.XMLPullParser:
+    """Return a pull parser suitable for untrusted input."""
+    return etree.XMLPullParser(
+        events=events,
+        collect_ids=False,
+        strip_cdata=False,
         resolve_entities=False,
         no_network=True,
     )
