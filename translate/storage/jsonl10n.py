@@ -74,11 +74,13 @@ import json
 import re
 import uuid
 from collections import defaultdict
+from contextlib import suppress
 from typing import (
     IO,
     TYPE_CHECKING,
     Any,
     BinaryIO,
+    ClassVar,
     Generic,
     Never,
     NotRequired,
@@ -92,9 +94,10 @@ from typing import (
 from translate.lang.data import cldr_plural_categories
 from translate.misc.multistring import multistring
 from translate.storage import base
+from translate.storage.json_limits import JsonMember, JsonPreflight, matches_filter
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Callable, Collection, Generator, Iterator, Mapping
 
 
 class BaseJsonUnit(base.DictUnit):
@@ -180,6 +183,8 @@ class DumpArgsType(TypedDict):
     cls: NotRequired[type[json.JSONEncoder]]
 
 
+T = TypeVar("T")
+
 JsonUnit = TypeVar("JsonUnit", bound=BaseJsonUnit)
 
 
@@ -205,6 +210,10 @@ class JsonFile(base.DictStore[JsonUnit], Generic[JsonUnit]):
     """A JSON file."""
 
     UnitClass: type[JsonUnit] = FlatJsonUnit  # ty:ignore[invalid-assignment]
+    _bound_parse_input = True
+    _json_entry_kind: ClassVar[str | None] = None
+    _json_entry_wrapper: ClassVar[str | None] = None
+    _json_group_plurals = False
 
     def __init__(self, inputfile=None, filter=None, **kwargs) -> None:
         """Construct a JSON file, optionally reading in from inputfile."""
@@ -260,12 +269,48 @@ class JsonFile(base.DictStore[JsonUnit], Generic[JsonUnit]):
         # apply filter
         elif prev.parts and (
             stop is None
-            or (isinstance(last_node, dict) and name_node in stop)
-            or (isinstance(last_node, list) and name_last_node in stop)
+            or (
+                isinstance(last_node, (dict, list))
+                and matches_filter(stop, name_node, name_last_node)
+            )
         ):
             unit = self.UnitClass(data, name_node)
             unit.set_unitid(prev)
             yield unit
+
+    @staticmethod
+    def _json_entry_group(key: str) -> str | None:
+        return key
+
+    @staticmethod
+    def _json_member_groups(
+        members: Mapping[str, JsonMember],
+    ) -> Iterator[tuple[str, list[str]]]:
+        raise NotImplementedError
+
+    def _preflight_json(
+        self, text: str, max_units: int, *, line_comments: bool
+    ) -> None:
+        scanner = JsonPreflight(text, max_units, line_comments=line_comments)
+        # Custom extractors can define their own unit semantics. The structural
+        # and final addunit limits still protect those stores.
+        if __name__ not in {
+            type(self).__module__,
+            type(self)._extract_units.__module__,
+        }:
+            scanner.skip()
+        elif self._json_entry_kind is None:
+            groups = self._json_member_groups if self._json_group_plurals else None
+            scanner.check_units(scanner.count_nested(self._filter, groups).units)
+        else:
+            scanner.check_units(
+                scanner.count_entries(
+                    self._json_entry_kind,
+                    wrapper=self._json_entry_wrapper,
+                    key_group=self._json_entry_group,
+                )
+            )
+        scanner.finish()
 
     def preprocess_input(self, text: str) -> str:
         return text
@@ -281,10 +326,13 @@ class JsonFile(base.DictStore[JsonUnit], Generic[JsonUnit]):
             # Make type checking happy
             data = cast("BinaryIO", data)
 
-            text = data.read()
-            data.close()
+            try:
+                text = self._read_parse_input(data)
+            finally:
+                data.close()
         else:
             text = data
+            self._check_parse_input_size(text)
 
         if isinstance(text, bytes):
             # The JSON files should be UTF-8, but implementations
@@ -294,8 +342,18 @@ class JsonFile(base.DictStore[JsonUnit], Generic[JsonUnit]):
             if decoded is None:
                 raise base.ParseError(ValueError("Failed to decode JSON string."))
             text = decoded
-        text = self.preprocess_input(text)
+        max_units = base.get_parsed_unit_limit()
+        line_comments = (
+            max_units is not None
+            and type(self).preprocess_input is WebExtensionJsonFile.preprocess_input
+        )
+        if not line_comments:
+            text = self.preprocess_input(text)
         try:
+            if max_units is not None:
+                self._preflight_json(text, max_units, line_comments=line_comments)
+            if line_comments:
+                text = self.preprocess_input(text)
             self._file = json.loads(text)
         except ValueError as e:
             raise base.ParseError(e) from e
@@ -335,6 +393,7 @@ class WebExtensionJsonFile(JsonFile):
     """
 
     UnitClass = WebExtensionJsonUnit
+    _json_entry_kind = "{"
 
     COMMENT_RE = re.compile(r'^((?:[^"\n]|"(?:[^"\\\n]|\\.)*")*?)//.*', re.MULTILINE)
 
@@ -442,6 +501,49 @@ class I18NextFile(JsonNestedFile):
     """
 
     UnitClass = I18NextUnit
+    _json_group_plurals = True
+
+    @staticmethod
+    def _i18next_groups(keys: Collection[str]) -> Iterator[tuple[str, list[str]]]:
+        plural_multiple = {key.rsplit("_", 1)[0] for key in keys if key.endswith("_0")}
+        plural_simple = {
+            key.rsplit("_", 1)[0] for key in keys if key.endswith("_plural")
+        }
+        processed = set()
+        for key in keys:
+            if key in processed:
+                continue
+            candidates = []
+            if key in plural_simple or f"{key}_plural" in plural_simple:
+                plural_base = key.removesuffix("_plural")
+                if plural_base not in plural_simple:
+                    raise ValueError("Invalid i18next plural group")
+                plural_simple.remove(plural_base)
+                candidates = [key, f"{key}_plural"]
+            elif "_" in key:
+                plural_base, digit = key.rsplit("_", 1)
+                if plural_base in plural_multiple and digit.isdigit():
+                    plural_multiple.remove(plural_base)
+                    candidates = [f"{plural_base}_{order}" for order in range(10)]
+            if candidates:
+                items = []
+                for item in candidates:
+                    if item not in keys:
+                        break
+                    processed.add(item)
+                    items.append(item)
+                yield plural_base, items
+            else:
+                yield key, []
+
+    @staticmethod
+    def _json_member_groups(
+        members: Mapping[str, JsonMember],
+    ) -> Iterator[tuple[str, list[str]]]:
+        # Extraction reports invalid groups in subtrees that survive
+        # duplicate-key replacement.
+        with suppress(ValueError):
+            yield from I18NextFile._i18next_groups(members)
 
     def _extract_units(
         self,
@@ -455,47 +557,17 @@ class I18NextFile(JsonNestedFile):
         if prev is None:
             prev = self.UnitClass.IdClass([])
         if isinstance(data, dict):
-            plurals_multiple = [
-                key.rsplit("_", 1)[0] for key in data if key.endswith("_0")
-            ]
-            plurals_simple = [
-                key.rsplit("_", 1)[0] for key in data if key.endswith("_plural")
-            ]
-            processed = set()
-
-            for k, v in data.items():
-                # Check already processed items
-                if k in processed:
-                    continue
-                plurals = []
-                plural_base = ""
-                if k in plurals_simple or f"{k}_plural" in plurals_simple:
-                    plural_base = k.removesuffix("_plural")
-                    plurals_simple.remove(plural_base)
-                    plurals = [k, f"{k}_plural"]
-                elif "_" in k:
-                    plural_base, digit = k.rsplit("_", 1)
-                    if plural_base in plurals_multiple and digit.isdigit():
-                        plurals_multiple.remove(plural_base)
-                        plurals = [f"{plural_base}_{order}" for order in range(10)]
-                if plurals:
-                    sources = []
-                    items = []
-                    for key in plurals:
-                        if key not in data:
-                            break
-                        processed.add(key)
-                        sources.append(data[key])
-                        items.append(key)
-                    unit = self.UnitClass(multistring(sources), items)
-                    newid = prev.extend("key", plural_base)
-                    unit.set_unitid(newid)
+            for key, items in self._i18next_groups(data):
+                if items:
+                    unit = self.UnitClass(
+                        multistring([data[item] for item in items]), items
+                    )
+                    unit.set_unitid(prev.extend("key", key))
                     yield unit
-                    continue
-
-                yield from self._extract_units(
-                    v, stop, prev.extend("key", k), k, None, data
-                )
+                else:
+                    yield from self._extract_units(
+                        data[key], stop, prev.extend("key", key), key, None, data
+                    )
         else:
             yield from super()._extract_units(
                 data, stop, prev, name_node, name_last_node, last_node
@@ -552,6 +624,7 @@ class I18NextV4File(JsonNestedFile):
     """
 
     UnitClass = I18NextV4Unit
+    _json_group_plurals = True
 
     def addunit(self, unit) -> None:
         if isinstance(unit, I18NextV4Unit):
@@ -578,6 +651,43 @@ class I18NextV4File(JsonNestedFile):
             for value, previous in zip(output, original, strict=False):
                 cls._restore_key_order(value, previous)
 
+    @staticmethod
+    def _i18next_groups(
+        members: Mapping[str, T], is_string: Callable[[T], bool]
+    ) -> Iterator[tuple[str, list[str]]]:
+        groups = defaultdict(list)
+        invalid_plural_bases = set()
+        for key, value in members.items():
+            plural_base, separator, suffix = key.rpartition("_")
+            if not separator or suffix not in cldr_plural_categories:
+                continue
+            if is_string(value):
+                groups[plural_base].append(key)
+            else:
+                invalid_plural_bases.add(plural_base)
+
+        for key in members:
+            plural_base, separator, suffix = key.rpartition("_")
+            if (
+                separator
+                and suffix in cldr_plural_categories
+                and plural_base in groups
+                and plural_base not in invalid_plural_bases
+            ):
+                if items := groups[plural_base]:
+                    yield plural_base, items
+                    groups[plural_base] = []
+            else:
+                yield key, []
+
+    @staticmethod
+    def _json_member_groups(
+        members: Mapping[str, JsonMember],
+    ) -> Iterator[tuple[str, list[str]]]:
+        yield from I18NextV4File._i18next_groups(
+            members, lambda member: member.is_string
+        )
+
     def _extract_units(
         self,
         data,
@@ -593,52 +703,24 @@ class I18NextV4File(JsonNestedFile):
         if plural_tags is None:
             plural_tags = self.get_plural_tags()
         if isinstance(data, dict):
-            groups = defaultdict(dict)
-            invalid_plural_bases = set()
-            for key, value in data.items():
-                if "_" not in key:
-                    continue
-                plural_base, suffix = key.rsplit("_", 1)
-                if suffix not in cldr_plural_categories:
-                    continue
-                if isinstance(value, str):
-                    groups[plural_base][suffix] = value
-                else:
-                    invalid_plural_bases.add(plural_base)
-            valid_plural_bases = groups.keys() - invalid_plural_bases
-
-            processed_plural_bases = set()
-
-            for k, v in data.items():
-                suffix = ""
-                plural_base = ""
-
-                if "_" in k:
-                    plural_base, suffix = k.rsplit("_", 1)
-
-                if (
-                    suffix in cldr_plural_categories
-                    and plural_base in valid_plural_bases
-                ):
-                    if plural_base in processed_plural_bases:
-                        continue
-                    processed_plural_bases.add(plural_base)
-                    unit = self.UnitClass.from_plural_forms(
-                        groups[plural_base], plural_tags, plural_base
-                    )
-                    unit.set_unitid(prev.extend("key", plural_base))
+            for key, items in self._i18next_groups(
+                data, lambda value: isinstance(value, str)
+            ):
+                if items:
+                    forms = {item.rsplit("_", 1)[1]: data[item] for item in items}
+                    unit = self.UnitClass.from_plural_forms(forms, plural_tags, key)
+                    unit.set_unitid(prev.extend("key", key))
                     yield unit
-                    continue
-
-                yield from self._extract_units(
-                    v,
-                    stop,
-                    prev.extend("key", k),
-                    k,
-                    None,
-                    data,
-                    plural_tags,
-                )
+                else:
+                    yield from self._extract_units(
+                        data[key],
+                        stop,
+                        prev.extend("key", key),
+                        key,
+                        None,
+                        data,
+                        plural_tags,
+                    )
         else:
             yield from super()._extract_units(
                 data, stop, prev, name_node, name_last_node, last_node
@@ -835,6 +917,8 @@ class GoTextJsonFile(JsonFile):
     """
 
     UnitClass = GoTextJsonUnit
+    _json_entry_kind = "["
+    _json_entry_wrapper = "messages"
 
     def addunit(self, unit) -> None:
         if isinstance(unit, GoTextJsonUnit):
@@ -976,6 +1060,7 @@ class GoI18NJsonFile(JsonFile):
     """
 
     UnitClass = GoI18NJsonUnit
+    _json_entry_kind = "["
 
     def addunit(self, unit) -> None:
         if isinstance(unit, GoI18NJsonUnit):
@@ -1091,6 +1176,7 @@ class GoI18NV2JsonFile(JsonFile):
     """
 
     UnitClass = GoI18NV2JsonUnit
+    _json_entry_kind = "{"
 
     def addunit(self, unit) -> None:
         if isinstance(unit, GoI18NV2JsonUnit):
@@ -1191,6 +1277,15 @@ class ARBJsonFile(JsonFile):
     """
 
     UnitClass = ARBJsonUnit
+    _json_entry_kind = "{"
+
+    @staticmethod
+    def _json_entry_group(key: str) -> str | None:
+        if key.startswith("@@"):
+            return "@@"
+        if key.startswith("@"):
+            return None
+        return key
 
     def __init__(self, inputfile=None, filter=None, **kwargs) -> None:
         super().__init__(inputfile, filter, **kwargs)
@@ -1266,6 +1361,7 @@ class FormatJSJsonFile(JsonFile):
     """
 
     UnitClass = FormatJSJsonUnit
+    _json_entry_kind = "{"
 
     def _extract_units(
         self,
@@ -1336,6 +1432,8 @@ class NextcloudJsonFile(JsonFile[NextcloudJsonUnit]):
     """
 
     UnitClass = NextcloudJsonUnit
+    _json_entry_kind = "{"
+    _json_entry_wrapper = "translations"
 
     def __init__(
         self,
@@ -1344,9 +1442,9 @@ class NextcloudJsonFile(JsonFile[NextcloudJsonUnit]):
         **kwargs,
     ) -> None:
         """Construct a Nextcloud JSON file."""
-        super().__init__(inputfile, filter, **kwargs)
         # Store top-level elements outside 'translations' for preservation
         self._metadata: dict[str, Any] = {}
+        super().__init__(inputfile, filter, **kwargs)
 
     def _extract_units(
         self,
@@ -1474,6 +1572,13 @@ class RESJSONFile(JsonFile):
     """
 
     UnitClass = RESJSONUnit
+    _json_entry_kind = "{"
+
+    @staticmethod
+    def _json_entry_group(key: str) -> str:
+        if key.startswith("_") and "." in key[1:]:
+            return key[1:].rsplit(".", 1)[0]
+        return key
 
     def _extract_units(
         self,
@@ -1486,12 +1591,7 @@ class RESJSONFile(JsonFile):
     ):
         data = require_json_dict(data, "RESJSON")
         # First pass: identify all actual keys (not metadata)
-        key_map = {
-            key: key.removeprefix("_").rsplit(".", 1)[0]
-            if key.startswith("_") and "." in key[1:]
-            else key
-            for key in data
-        }
+        key_map = {key: self._json_entry_group(key) for key in data}
         # Second pass: collect metadata for each actual key, preserving order
         metadata = defaultdict(dict)
         translations = defaultdict(str)
