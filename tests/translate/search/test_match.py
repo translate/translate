@@ -131,3 +131,26 @@ class TestMatch:
         assert candidates == ["preorder"]
         candidates = self.candidatestrings(matcher.matches("You can pre order"))
         assert candidates == ["pre order"]
+
+    def test_altered_forms_keep_candidates_sorted(self) -> None:
+        """
+        Altered forms of long terms must not hide short terms (#3017).
+
+        The matcher binary-searches the candidates by source length, so the
+        altered forms added in inittm() must be sorted in with the rest.
+        """
+        terms = [
+            "tab",
+            "bookmark",
+            "add-on",
+            "pop-up",
+            "e-mail address",
+            "wi-fi network",
+        ]
+        csvfile = self.buildcsv(terms)
+        matcher = match.terminologymatcher(csvfile)
+        lengths = [len(unit.source) for unit in matcher.candidates.units]
+        assert lengths == sorted(lengths, reverse=True)
+        assert self.candidatestrings(matcher.matches("New tab")) == ["tab"]
+        assert self.candidatestrings(matcher.matches("Open a bookmark")) == ["bookmark"]
+        assert self.candidatestrings(matcher.matches("Install an add-on")) == ["add-on"]

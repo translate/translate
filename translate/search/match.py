@@ -303,11 +303,14 @@ class terminologymatcher(matcher):
                     # We mark it fuzzy to indicate that it isn't pristine
                     unit.markfuzzy()
                     extras.append(new_unit)
-        self.candidates.units.sort(key=sourcelen, reverse=self.sort_reverse)
         if extras:
-            # We don't sort, so that the altered forms are at the back and
-            # considered last.
             self.extendtm(extras, sort=False)
+        # The sources were changed above (context removed), and matches()
+        # binary-searches the candidates by source length, so sort after
+        # adding the altered forms. The sort is stable, so for equal lengths
+        # the altered forms stay behind the original terms and are considered
+        # last.
+        self.candidates.units.sort(key=sourcelen, reverse=self.sort_reverse)
 
     def getstartlength(self, min_similarity, text) -> int:
         # Let's number false matches by not working with terms of two
