@@ -508,6 +508,19 @@ class TestMOFile(test_base.TestTranslationStore):
         assert len(newstore.units) == 1
         assert newstore.units[0].getcontext(), "context"
 
+    def test_constructor_input(self) -> None:
+        store = self.StoreClass()
+        unit = self.StoreClass.UnitClass("source")
+        unit.target = "target"
+        store.addunit(unit)
+        data = bytes(store)
+
+        for inputfile in (data, BytesIO(data)):
+            newstore = self.StoreClass(inputfile)
+            assert len(newstore.units) == 1
+            assert newstore.units[0].source == "source"
+            assert newstore.units[0].target == "target"
+
     def test_output(self) -> None:
         assert len(posources) == len(mosources), "Missing MO rendering for PO sources"
         for i, posource in enumerate(posources):
