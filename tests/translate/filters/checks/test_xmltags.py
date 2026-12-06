@@ -109,6 +109,19 @@ No s'ha pogut crear el servidor
     )
 
 
+@mark.parametrize(
+    "checker",
+    [checks.StandardChecker, checks.OpenOfficeChecker, checks.LibreOfficeChecker],
+)
+def test_xmltags_ignores_xml_lang(checker: type[checks.StandardChecker]) -> None:
+    check = checker().xmltags
+    source = '<span xml:lang="en" id="greeting">Hello</span>'
+    assert passes(check, source, '<span xml:lang="fr" id="greeting">Bonjour</span>')
+    assert passes(check, source, '<span id="greeting">Bonjour</span>')
+    assert passes(check, '<span id="greeting">Hello</span>', source)
+    assert fails(check, source, '<span xml:lang="fr" id="farewell">Bonjour</span>')
+
+
 def test_ooxmltags() -> None:
     """Tests the xml tags in OpenOffice.org translations for quality as done in gsicheck."""
     for ooochecker in (checks.OpenOfficeChecker(), checks.LibreOfficeChecker()):
@@ -169,7 +182,6 @@ def test_ooxmltags() -> None:
         )
 
 
-@mark.xfail(reason="Bug #3506")
 def test_bengali_mozilla_inverted_xmltags() -> None:
     """Test Bengali Mozilla XML tags."""
     bn_mozilla_checker = checks.MozillaChecker(
@@ -178,3 +190,113 @@ def test_bengali_mozilla_inverted_xmltags() -> None:
     str_en = """We <a href="%(cofound_url)s" rel="external">co-founded</a> the <a href="%(whatwg_url)s" rel="external">WHAT-WG</a> to."""
     str_bn = """এর প্রচলন ঘটাতে আমরা <a href="%(whatwg_url)s" rel="external">WHAT-WG</a> প্রতিষ্ঠায় <a href="%(cofound_url)s" rel="external">সহযোগী</a> ছিলাম।ন।"""
     assert passes(bn_mozilla_checker.xmltags, str_en, str_bn)
+
+
+@mark.parametrize(
+    "translated",
+    [
+        '<a href="one" id="second"></a><a href="two" id="first"></a>',
+        '<a href="one" id="first"></a><a href="one" id="first"></a>',
+        '<a href="one" id="first"></a>',
+    ],
+)
+def test_xmltags_reordering_preserves_attributes_and_counts(translated: str) -> None:
+    """Reordered tags must retain each attribute combination and occurrence."""
+    source = '<a href="one" id="first"></a><a href="two" id="second"></a>'
+    assert fails(checks.StandardChecker().xmltags, source, translated)
+
+
+def test_xmltags_reordering_preserves_nesting() -> None:
+    """Keep rejecting changed tag structure."""
+    assert fails(
+        checks.StandardChecker().xmltags,
+        "<b><i>Nested</i></b>",
+        "<b><i>Nested</b></i>",
+    )
+
+
+def test_xmltags_reordering_preserves_namespace_scope() -> None:
+    check = checks.StandardChecker().xmltags
+    assert fails(
+        check,
+        '<g xmlns:p="urn:x"><p:x/></g><g></g>',
+        '<g><p:x/></g><g xmlns:p="urn:x"></g>',
+    )
+    assert fails(
+        check,
+        '<g xmlns:p="urn:x"><p:x id="1"/></g><g xmlns:p="urn:y"><p:x id="2"/></g>',
+        '<g xmlns:p="urn:y"><p:x id="1"/></g><g xmlns:p="urn:x"><p:x id="2"/></g>',
+    )
+    assert passes(
+        check,
+        '<g xmlns:p="urn:x"><p:x id="1"/></g><g xmlns:p="urn:y"><p:x id="2"/></g>',
+        '<g xmlns:p="urn:y"><p:x id="2"/></g><g xmlns:p="urn:x"><p:x id="1"/></g>',
+    )
+
+
+def test_xmltags_reordering_stays_within_the_same_parent() -> None:
+    check = checks.StandardChecker().xmltags
+    assert fails(
+        check,
+        '<b><a href="one">one</a></b><i><a href="two">two</a></i>',
+        '<b><a href="two">two</a></b><i><a href="one">one</a></i>',
+    )
+    assert passes(
+        check,
+        '<p><a href="one">one</a><br><a href="two">two</a></p>',
+        '<p><a href="two">two</a><br><a href="one">one</a></p>',
+    )
+
+
+@mark.parametrize(
+    ("first", "second"),
+    [
+        ("x-one", "x-two"),
+        ("ns:first", "ns:second"),
+        ("a:item", "b:item"),
+        ("x.one", "x.two"),
+    ],
+)
+def test_xmltags_reordering_preserves_full_element_names(
+    first: str, second: str
+) -> None:
+    check = checks.StandardChecker().xmltags
+    source = f'<{first} id="1"/><{second} id="2" />'
+    assert fails(check, source, f'<{first} id="2"/><{second} id="1" />')
+    assert fails(check, source, f'<{second} id="1"/><{first} id="2" />')
+    assert passes(
+        check,
+        f'<{first} id="1"/><{first} id="2" />',
+        f'<{first} id="2" /><{first} id="1"/>',
+    )
+
+
+@mark.parametrize("attribute", ["data-id", "ns:id", "data.id", "id"])
+def test_xmltags_reordering_preserves_attributes_after_ignored_attribute(
+    attribute: str,
+) -> None:
+    check = checks.StandardChecker().xmltags
+    source = (
+        f'<a xml-lang="en" href="one"\n{attribute} = "first"></a>'
+        f'<a xml-lang="en" href="two" {attribute}="second"></a>'
+    )
+    assert fails(
+        check,
+        source,
+        f'<a href="two" {attribute}="first"></a>'
+        f'<a href="one" {attribute}="second"></a>',
+    )
+    assert passes(
+        check,
+        source,
+        f'<a xml-lang="af" href="two" {attribute}="second"></a>'
+        f'<a href="one" {attribute}="first"></a>',
+    )
+
+
+def test_xmltags_checks_attributes_after_ignored_attribute() -> None:
+    assert fails(
+        checks.OpenOfficeChecker().xmltags,
+        '<img width="400" src="a.jpg">',
+        '<img width="500" src="b.jpg">',
+    )

@@ -113,7 +113,7 @@ class tsunit(lisa.LISAunit):
     _context = None
     _locations = None
 
-    def createlanguageNode(self, lang, text, purpose):  # ty:ignore[invalid-method-override]
+    def createlanguageNode(self, lang, text, purpose):  # ty:ignore[incompatible-method-override]
         """Returns an xml Element setup with given parameters."""
         assert purpose
         if purpose == "target":
@@ -287,12 +287,15 @@ class tsunit(lisa.LISAunit):
             if self._context:
                 return self._context
             return None
-        context = parent.find("name")
-        if context is None:
-            return None
+        # <name> is normally the first child, avoid scanning all messages
+        context = parent[0]
+        if context.tag != "name":
+            context = next(parent.iterfind("name"), None)
+            if context is None:
+                return None
         return context.text
 
-    def setcontext(self, value) -> None:  # ty:ignore[invalid-method-override]
+    def setcontext(self, value) -> None:  # ty:ignore[lost-keyword-for-regular-parameter]
         self._invalidate_store_indexes()
         if value == self.getcontextname():
             return
@@ -386,7 +389,7 @@ class tsunit(lisa.LISAunit):
 
     def get_previous_unit(self):
         found = None
-        for pos, unit in enumerate(self._store.units):  # ty:ignore[unresolved-attribute]
+        for pos, unit in enumerate(self._store.units):  # ty:ignore[missing-union-attribute]
             # Use is here to compare objects as __eq__ implementation in
             # LISAUnit might give unexpected results
             if unit is self:
@@ -394,7 +397,7 @@ class tsunit(lisa.LISAunit):
                 break
         if not found or found == 0:
             return None
-        return self._store.units[found - 1]  # ty:ignore[unresolved-attribute]
+        return self._store.units[found - 1]  # ty:ignore[missing-union-attribute]
 
     def getlocations(self):
         if self._locations is None:
@@ -462,6 +465,7 @@ class tsfile(lisa.LISAfile[tsunit]):
 
     def __init__(self, *args, **kwargs) -> None:
         self._contextname = None
+        self._context_nodes: dict[str | None, etree._Element] = {}
         self.last_location = None
         super().__init__(*args, **kwargs)
 
@@ -475,6 +479,9 @@ class tsfile(lisa.LISAfile[tsunit]):
             )
         self.namespace = root.nsmap.get(None, "")
         self.header = root
+        self._context_nodes = {}
+        for context in root.iterchildren(self.namespaced(self.bodyNode)):
+            self._context_nodes.setdefault(self._getcontextname(context), context)
         if self._contextname:
             self.body = self._getcontextnode(self._contextname)
         else:
@@ -525,6 +532,7 @@ class tsfile(lisa.LISAfile[tsunit]):
         if comment:
             comment_node = etree.SubElement(context, "comment")
             safely_set_text(comment_node, comment)
+        self._context_nodes.setdefault(contextname, context)
         return context
 
     def _getcontextname(self, contextnode):
@@ -534,15 +542,11 @@ class tsfile(lisa.LISAfile[tsunit]):
     def _getcontextnames(self):
         """Returns all contextnames in this TS file."""
         contextnodes = self.document.findall(self.namespaced("context"))
-        return [self.getcontextname(contextnode) for contextnode in contextnodes]  # ty:ignore[unresolved-attribute]
+        return [self.getcontextname(contextnode) for contextnode in contextnodes]  # ty:ignore[missing-attribute]
 
     def _getcontextnode(self, contextname):
         """Returns the context node with the given name."""
-        contextnodes = self.document.findall(self.namespaced("context"))
-        for contextnode in contextnodes:
-            if self._getcontextname(contextnode) == contextname:
-                return contextnode
-        return None
+        return self._context_nodes.get(contextname)
 
     def addunit(
         self, unit, new=True, contextname=None, comment=None, createifmissing=True
@@ -580,7 +584,7 @@ class tsfile(lisa.LISAfile[tsunit]):
         return self.body is not None
 
     def nplural(self):
-        code = self.header.get("language").lower().replace("-", "_").split("_")[0]  # ty:ignore[unresolved-attribute]
+        code = self.header.get("language").lower().replace("-", "_").split("_")[0]  # ty:ignore[missing-union-attribute]
         if code in data.qt_plural_tags:
             return len(data.qt_plural_tags[code])
         lang = data.get_language(self.header.get("language"))

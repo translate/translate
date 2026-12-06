@@ -1,7 +1,10 @@
 """Tests for PO to MDX conversion."""
 
+import os
 import sys
 from io import BytesIO
+
+import pytest
 
 from translate.convert import po2mdx
 from translate.convert.po2mdx import MDXTranslator
@@ -65,6 +68,52 @@ Another paragraph.
         assert '<Alert type="info" />' in output
         assert "Another paragraph translated." in output
 
+    @pytest.mark.parametrize(
+        ("no_placeholders", "source", "target"),
+        [
+            (False, "See [setup]{1}.", "Use [guide]{1}."),
+            (
+                True,
+                "See [setup](./setup.mdx#start).",
+                "Use [guide](./setup.mdx#start).",
+            ),
+        ],
+    )
+    def test_documentation_table_and_fenced_example(
+        self, no_placeholders: bool, source: str, target: str
+    ) -> None:
+        template = b"""# Status messages
+
+| State   | Meaning                         | Preview              |
+| ------- | ------------------------------- | -------------------- |
+| `ready` | See [setup](./setup.mdx#start). | ![](/img/ready.webp) |
+
+<details>
+<summary>Example response</summary>
+
+```json
+{"status": "ready"}
+```
+
+</details>
+
+The status appears on the dashboard.
+"""
+        output = self.translate(
+            template,
+            [
+                (source, target),
+                ("Example response", "Translated response"),
+                ('{"status": "ready"}', '{"status": "changed"}'),
+                ("The status appears on the dashboard.", "Check the dashboard."),
+            ],
+            extract_code_blocks=False,
+            no_placeholders=no_placeholders,
+        )
+        assert output == template.replace(b"See [setup]", b"Use [guide]").replace(
+            b"The status appears on the dashboard.", b"Check the dashboard."
+        )
+
     def test_explicit_heading_id_translation(self):
         """Visible heading text translates without changing its ID."""
         template = b"### Anonymous learners {/* #anonymous */}\n"
@@ -97,6 +146,54 @@ Another paragraph.
         )
 
         assert output == b"Read [docs](url) and {1}.\n"
+
+    @pytest.mark.parametrize(
+        ("no_placeholders", "legacy_inline"),
+        [
+            (False, "{1}world{2}"),
+            (False, "<em>world</em>"),
+            (True, "<em>world</em>"),
+        ],
+    )
+    def test_legacy_html_break_key(
+        self, no_placeholders: bool, legacy_inline: str
+    ) -> None:
+        template = b"Hello <em>world</em>\nagain.\n"
+        legacy_key = f"Hello {legacy_inline}\nagain."
+        legacy_target = f"Welcome {legacy_inline}\nback."
+        current_inline = "<em>world</em>" if no_placeholders else "{1}world{2}"
+        current_key = f"Hello {current_inline} again."
+        corrected = b"Hello <em>world</em> again.\n"
+
+        assert (
+            self.translate(
+                template, [(legacy_key, legacy_key)], no_placeholders=no_placeholders
+            )
+            == corrected
+        )
+        assert (
+            self.translate(
+                template, [(legacy_key, legacy_target)], no_placeholders=no_placeholders
+            )
+            == b"Welcome <em>world</em>\\\nback.\n"
+        )
+        assert (
+            self.translate(
+                template,
+                [(legacy_key, legacy_target), (current_key, current_key)],
+                no_placeholders=no_placeholders,
+            )
+            == corrected
+        )
+
+    def test_legacy_expanded_key_with_breaks_inside_grouped_placeholders(self) -> None:
+        template = b"Read <em>\n<strong>the guide</strong>\n</em> today.\n"
+        legacy_key = "Read <em>\n<strong>the guide</strong>\n</em> today."
+        output = self.translate(
+            template,
+            [(legacy_key, "Read <em><strong>the manual</strong></em> today.")],
+        )
+        assert output == b"Read <em><strong>the manual</strong></em> today.\n"
 
     def test_explicit_heading_id_identity_translation_beats_legacy(self):
         """A current identity translation wins over a stale legacy unit."""
@@ -610,3 +707,24 @@ msgstr "Monde."
 
         assert stdin.readcount == 0
         assert self.read_testfile("translated/page.mdx") == b"# Bonjour\n\nMonde.\n"
+
+    def test_timestamp_rebuilds_when_a_recursive_template_changes(self) -> None:
+        template = "template/page.mdx"
+        translated = "translated/page.mdx"
+        self.given_mdx_template(template)
+        self.given_translation_file()
+        self.run_command("translation.po", "translated", template="template")
+
+        self.create_testfile(template, "# Hello\n\nWorld.\n\nNew text.\n")
+        for path, timestamp in [
+            ("translation.po", 1000),
+            (translated, 2000),
+            (template, 3000),
+        ]:
+            os.utime(self.get_testfilename(path), (timestamp, timestamp))
+
+        self.run_command(
+            "translation.po", "translated", template="template", timestamp=True
+        )
+
+        assert self.read_testfile(translated) == b"# Bonjour\n\nMonde.\n\nNew text.\n"

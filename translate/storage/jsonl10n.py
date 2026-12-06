@@ -74,14 +74,17 @@ import json
 import re
 import uuid
 from collections import defaultdict
+from contextlib import suppress
 from typing import (
     IO,
     TYPE_CHECKING,
     Any,
     BinaryIO,
+    ClassVar,
     Generic,
     Never,
     NotRequired,
+    Self,
     TextIO,
     TypedDict,
     TypeVar,
@@ -91,9 +94,10 @@ from typing import (
 from translate.lang.data import cldr_plural_categories
 from translate.misc.multistring import multistring
 from translate.storage import base
+from translate.storage.json_limits import JsonMember, JsonPreflight, matches_filter
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Callable, Collection, Generator, Iterator, Mapping
 
 
 class BaseJsonUnit(base.DictUnit):
@@ -133,8 +137,8 @@ class BaseJsonUnit(base.DictUnit):
     def setid(self, value, unitid=None) -> None:
         self._invalidate_store_indexes()
         super().setid(value, unitid)
-        self.get_unitid()
-        self._item = self._unitid.parts[-1][1]  # ty:ignore[unresolved-attribute]
+        unitid = self.get_unitid()
+        self._item = unitid.parts[-1][1]
 
     def getid(self):
         return self._id
@@ -179,6 +183,8 @@ class DumpArgsType(TypedDict):
     cls: NotRequired[type[json.JSONEncoder]]
 
 
+T = TypeVar("T")
+
 JsonUnit = TypeVar("JsonUnit", bound=BaseJsonUnit)
 
 
@@ -204,6 +210,10 @@ class JsonFile(base.DictStore[JsonUnit], Generic[JsonUnit]):
     """A JSON file."""
 
     UnitClass: type[JsonUnit] = FlatJsonUnit  # ty:ignore[invalid-assignment]
+    _bound_parse_input = True
+    _json_entry_kind: ClassVar[str | None] = None
+    _json_entry_wrapper: ClassVar[str | None] = None
+    _json_group_plurals = False
 
     def __init__(self, inputfile=None, filter=None, **kwargs) -> None:
         """Construct a JSON file, optionally reading in from inputfile."""
@@ -259,12 +269,48 @@ class JsonFile(base.DictStore[JsonUnit], Generic[JsonUnit]):
         # apply filter
         elif prev.parts and (
             stop is None
-            or (isinstance(last_node, dict) and name_node in stop)
-            or (isinstance(last_node, list) and name_last_node in stop)
+            or (
+                isinstance(last_node, (dict, list))
+                and matches_filter(stop, name_node, name_last_node)
+            )
         ):
             unit = self.UnitClass(data, name_node)
             unit.set_unitid(prev)
             yield unit
+
+    @staticmethod
+    def _json_entry_group(key: str) -> str | None:
+        return key
+
+    @staticmethod
+    def _json_member_groups(
+        members: Mapping[str, JsonMember],
+    ) -> Iterator[tuple[str, list[str]]]:
+        raise NotImplementedError
+
+    def _preflight_json(
+        self, text: str, max_units: int, *, line_comments: bool
+    ) -> None:
+        scanner = JsonPreflight(text, max_units, line_comments=line_comments)
+        # Custom extractors can define their own unit semantics. The structural
+        # and final addunit limits still protect those stores.
+        if __name__ not in {
+            type(self).__module__,
+            type(self)._extract_units.__module__,
+        }:
+            scanner.skip()
+        elif self._json_entry_kind is None:
+            groups = self._json_member_groups if self._json_group_plurals else None
+            scanner.check_units(scanner.count_nested(self._filter, groups).units)
+        else:
+            scanner.check_units(
+                scanner.count_entries(
+                    self._json_entry_kind,
+                    wrapper=self._json_entry_wrapper,
+                    key_group=self._json_entry_group,
+                )
+            )
+        scanner.finish()
 
     def preprocess_input(self, text: str) -> str:
         return text
@@ -280,10 +326,13 @@ class JsonFile(base.DictStore[JsonUnit], Generic[JsonUnit]):
             # Make type checking happy
             data = cast("BinaryIO", data)
 
-            text = data.read()
-            data.close()
+            try:
+                text = self._read_parse_input(data)
+            finally:
+                data.close()
         else:
             text = data
+            self._check_parse_input_size(text)
 
         if isinstance(text, bytes):
             # The JSON files should be UTF-8, but implementations
@@ -293,8 +342,18 @@ class JsonFile(base.DictStore[JsonUnit], Generic[JsonUnit]):
             if decoded is None:
                 raise base.ParseError(ValueError("Failed to decode JSON string."))
             text = decoded
-        text = self.preprocess_input(text)
+        max_units = base.get_parsed_unit_limit()
+        line_comments = (
+            max_units is not None
+            and type(self).preprocess_input is WebExtensionJsonFile.preprocess_input
+        )
+        if not line_comments:
+            text = self.preprocess_input(text)
         try:
+            if max_units is not None:
+                self._preflight_json(text, max_units, line_comments=line_comments)
+            if line_comments:
+                text = self.preprocess_input(text)
             self._file = json.loads(text)
         except ValueError as e:
             raise base.ParseError(e) from e
@@ -334,6 +393,7 @@ class WebExtensionJsonFile(JsonFile):
     """
 
     UnitClass = WebExtensionJsonUnit
+    _json_entry_kind = "{"
 
     COMMENT_RE = re.compile(r'^((?:[^"\n]|"(?:[^"\\\n]|\\.)*")*?)//.*', re.MULTILINE)
 
@@ -423,7 +483,7 @@ class I18NextUnit(JsonNestedUnit):
         if not isinstance(self.target, multistring):
             super().storevalues(output)
         else:
-            plural_tags = self._store.get_plural_tags(self.target)  # ty:ignore[unresolved-attribute]
+            plural_tags = self._store.get_plural_tags(self.target)  # ty:ignore[missing-union-attribute]
             if len(self.target.strings) > len(plural_tags):
                 self.target.extra_strings = self.target.extra_strings[
                     : len(plural_tags) - 1
@@ -441,6 +501,49 @@ class I18NextFile(JsonNestedFile):
     """
 
     UnitClass = I18NextUnit
+    _json_group_plurals = True
+
+    @staticmethod
+    def _i18next_groups(keys: Collection[str]) -> Iterator[tuple[str, list[str]]]:
+        plural_multiple = {key.rsplit("_", 1)[0] for key in keys if key.endswith("_0")}
+        plural_simple = {
+            key.rsplit("_", 1)[0] for key in keys if key.endswith("_plural")
+        }
+        processed = set()
+        for key in keys:
+            if key in processed:
+                continue
+            candidates = []
+            if key in plural_simple or f"{key}_plural" in plural_simple:
+                plural_base = key.removesuffix("_plural")
+                if plural_base not in plural_simple:
+                    raise ValueError("Invalid i18next plural group")
+                plural_simple.remove(plural_base)
+                candidates = [key, f"{key}_plural"]
+            elif "_" in key:
+                plural_base, digit = key.rsplit("_", 1)
+                if plural_base in plural_multiple and digit.isdigit():
+                    plural_multiple.remove(plural_base)
+                    candidates = [f"{plural_base}_{order}" for order in range(10)]
+            if candidates:
+                items = []
+                for item in candidates:
+                    if item not in keys:
+                        break
+                    processed.add(item)
+                    items.append(item)
+                yield plural_base, items
+            else:
+                yield key, []
+
+    @staticmethod
+    def _json_member_groups(
+        members: Mapping[str, JsonMember],
+    ) -> Iterator[tuple[str, list[str]]]:
+        # Extraction reports invalid groups in subtrees that survive
+        # duplicate-key replacement.
+        with suppress(ValueError):
+            yield from I18NextFile._i18next_groups(members)
 
     def _extract_units(
         self,
@@ -454,59 +557,54 @@ class I18NextFile(JsonNestedFile):
         if prev is None:
             prev = self.UnitClass.IdClass([])
         if isinstance(data, dict):
-            plurals_multiple = [
-                key.rsplit("_", 1)[0] for key in data if key.endswith("_0")
-            ]
-            plurals_simple = [
-                key.rsplit("_", 1)[0] for key in data if key.endswith("_plural")
-            ]
-            processed = set()
-
-            for k, v in data.items():
-                # Check already processed items
-                if k in processed:
-                    continue
-                plurals = []
-                plural_base = ""
-                if k in plurals_simple or f"{k}_plural" in plurals_simple:
-                    plural_base = k.removesuffix("_plural")
-                    plurals_simple.remove(plural_base)
-                    plurals = [k, f"{k}_plural"]
-                elif "_" in k:
-                    plural_base, digit = k.rsplit("_", 1)
-                    if plural_base in plurals_multiple and digit.isdigit():
-                        plurals_multiple.remove(plural_base)
-                        plurals = [f"{plural_base}_{order}" for order in range(10)]
-                if plurals:
-                    sources = []
-                    items = []
-                    for key in plurals:
-                        if key not in data:
-                            break
-                        processed.add(key)
-                        sources.append(data[key])
-                        items.append(key)
-                    unit = self.UnitClass(multistring(sources), items)
-                    newid = prev.extend("key", plural_base)
-                    unit.set_unitid(newid)
+            for key, items in self._i18next_groups(data):
+                if items:
+                    unit = self.UnitClass(
+                        multistring([data[item] for item in items]), items
+                    )
+                    unit.set_unitid(prev.extend("key", key))
                     yield unit
-                    continue
-
-                yield from self._extract_units(
-                    v, stop, prev.extend("key", k), k, None, data
-                )
+                else:
+                    yield from self._extract_units(
+                        data[key], stop, prev.extend("key", key), key, None, data
+                    )
         else:
             yield from super()._extract_units(
                 data, stop, prev, name_node, name_last_node, last_node
             )
 
 
-class I18NextV4Unit(I18NextUnit):
+class I18NextV4Unit(base.NamedPluralUnit, I18NextUnit):
     """
     A i18next v4 format, JSON with plurals.
 
     See https://www.i18next.com/
     """
+
+    @classmethod
+    def from_plural_forms(
+        cls, forms: dict[str, str], tags: list[str], name: str
+    ) -> Self:
+        unit = cls(multistring([forms.get(tag, "") for tag in tags]), name)
+        unit.set_plural_projection(forms, tags)
+        return unit
+
+    def istranslatable(self) -> bool:
+        return self._has_target_text()
+
+    def isblank(self) -> bool:
+        return not self._has_target_text()
+
+    def storevalues(self, output) -> None:
+        forms = self._get_plural_forms()
+        if forms is None:
+            super().storevalues(output)
+            return
+        base_name = (
+            self._get_base_name() if isinstance(self._item, list) else self._item
+        )
+        for tag, value in forms.items():
+            self.storevalue(output, value, override_key=f"{base_name}_{tag}")
 
     @staticmethod
     def _is_valid_suffix(suffix: str) -> bool:
@@ -514,7 +612,7 @@ class I18NextV4Unit(I18NextUnit):
 
     def _get_plural_labels(self, count):
         base_name = self._get_base_name()
-        plural_tags = self._store.get_plural_tags(self.target)  # ty:ignore[unresolved-attribute]
+        plural_tags = self._store.get_plural_tags(self.target)  # ty:ignore[missing-union-attribute]
         return [f"{base_name}_{plural_tags[i]}" for i in range(count)]
 
 
@@ -526,6 +624,69 @@ class I18NextV4File(JsonNestedFile):
     """
 
     UnitClass = I18NextV4Unit
+    _json_group_plurals = True
+
+    def addunit(self, unit) -> None:
+        if isinstance(unit, I18NextV4Unit):
+            unit.bind_plural_projection(self)
+        super().addunit(unit)
+
+    def serialize_units(self, output) -> None:
+        super().serialize_units(output)
+        self._restore_key_order(output, self._file)
+
+    @classmethod
+    def _restore_key_order(cls, output, original) -> None:
+        """Keep interleaved plural groups and ordinary keys in document order."""
+        if isinstance(output, dict) and isinstance(original, dict):
+            existing = [key for key in original if key in output]
+            if existing != [key for key in output if key in original]:
+                ordered = {key: output[key] for key in existing}
+                ordered.update(output)
+                output.clear()
+                output.update(ordered)
+            for key in existing:
+                cls._restore_key_order(output[key], original[key])
+        elif isinstance(output, list) and isinstance(original, list):
+            for value, previous in zip(output, original, strict=False):
+                cls._restore_key_order(value, previous)
+
+    @staticmethod
+    def _i18next_groups(
+        members: Mapping[str, T], is_string: Callable[[T], bool]
+    ) -> Iterator[tuple[str, list[str]]]:
+        groups = defaultdict(list)
+        invalid_plural_bases = set()
+        for key, value in members.items():
+            plural_base, separator, suffix = key.rpartition("_")
+            if not separator or suffix not in cldr_plural_categories:
+                continue
+            if is_string(value):
+                groups[plural_base].append(key)
+            else:
+                invalid_plural_bases.add(plural_base)
+
+        for key in members:
+            plural_base, separator, suffix = key.rpartition("_")
+            if (
+                separator
+                and suffix in cldr_plural_categories
+                and plural_base in groups
+                and plural_base not in invalid_plural_bases
+            ):
+                if items := groups[plural_base]:
+                    yield plural_base, items
+                    groups[plural_base] = []
+            else:
+                yield key, []
+
+    @staticmethod
+    def _json_member_groups(
+        members: Mapping[str, JsonMember],
+    ) -> Iterator[tuple[str, list[str]]]:
+        yield from I18NextV4File._i18next_groups(
+            members, lambda member: member.is_string
+        )
 
     def _extract_units(
         self,
@@ -542,54 +703,24 @@ class I18NextV4File(JsonNestedFile):
         if plural_tags is None:
             plural_tags = self.get_plural_tags()
         if isinstance(data, dict):
-            valid_plural_bases = set()
-            invalid_plural_bases = set()
-            for key, value in data.items():
-                if "_" not in key:
-                    continue
-                plural_base, suffix = key.rsplit("_", 1)
-                if suffix not in cldr_plural_categories:
-                    continue
-                if isinstance(value, str):
-                    valid_plural_bases.add(plural_base)
-                else:
-                    invalid_plural_bases.add(plural_base)
-            valid_plural_bases.difference_update(invalid_plural_bases)
-
-            processed_plural_bases = set()
-
-            for k, v in data.items():
-                suffix = ""
-                plural_base = ""
-
-                if "_" in k:
-                    plural_base, suffix = k.rsplit("_", 1)
-
-                if (
-                    suffix in cldr_plural_categories
-                    and plural_base in valid_plural_bases
-                ):
-                    if plural_base in processed_plural_bases:
-                        continue
-                    processed_plural_bases.add(plural_base)
-                    items = [f"{plural_base}_{suffix}" for suffix in plural_tags]
-                    sources = [data.get(key, "") for key in items]
-
-                    unit = self.UnitClass(multistring(sources), items)
-                    newid = prev.extend("key", plural_base)
-                    unit.set_unitid(newid)
+            for key, items in self._i18next_groups(
+                data, lambda value: isinstance(value, str)
+            ):
+                if items:
+                    forms = {item.rsplit("_", 1)[1]: data[item] for item in items}
+                    unit = self.UnitClass.from_plural_forms(forms, plural_tags, key)
+                    unit.set_unitid(prev.extend("key", key))
                     yield unit
-                    continue
-
-                yield from self._extract_units(
-                    v,
-                    stop,
-                    prev.extend("key", k),
-                    k,
-                    None,
-                    data,
-                    plural_tags,
-                )
+                else:
+                    yield from self._extract_units(
+                        data[key],
+                        stop,
+                        prev.extend("key", key),
+                        key,
+                        None,
+                        data,
+                        plural_tags,
+                    )
         else:
             yield from super()._extract_units(
                 data, stop, prev, name_node, name_last_node, last_node
@@ -624,9 +755,10 @@ class GoTextUnitId(base.UnitId):
         return cls(text)
 
 
-class GoTextJsonUnit(BaseJsonUnit):
+class GoTextJsonUnit(base.NamedPluralUnit, BaseJsonUnit):
     ID_FORMAT = "{}"
     IdClass = GoTextUnitId
+    _translation_template: dict | None = None
 
     def __init__(
         self,
@@ -650,22 +782,104 @@ class GoTextJsonUnit(BaseJsonUnit):
         self.fuzzy = fuzzy
         self.position = position
 
-    def getvalue(self):
+    rich_source = base.TranslationUnit.rich_target
+
+    def merge(
+        self, otherunit, overwrite=False, comments=True, authoritative=False
+    ) -> None:
+        if not isinstance(otherunit, GoTextJsonUnit):
+            super().merge(otherunit, overwrite, comments, authoritative)
+            return
+        if not overwrite and self._has_target_text():
+            return
+        # The selector argument, exact cases and case metadata are part of the
+        # translation. Keep the receiving message's ID and outer metadata.
+        donor = otherunit.copy()
+        if self._store is not None:
+            donor.bind_plural_projection(self._store)
+        self._target = donor.target
+        self._forms = donor._forms
+        self._projection = donor._projection
+        self._projection_language = self._receiver_projection_language(
+            self._projection_language
+        )
+        self._translation_template = donor._translation_template
+        self._rich_source = self._rich_target = None
+        self._invalidate_store_indexes()
+
+    def bind_plural_projection(self, store) -> None:
+        if (
+            self._translation_template is None
+            or self._translation_template.get("select", {}).get("feature") == "plural"
+            or self._projection
+        ):
+            super().bind_plural_projection(store)
+
+    @base.NamedPluralUnit.target.setter
+    def target(self, target) -> None:
+        # Exact-only selectors have no positional categories. Writing their
+        # empty positional view back must preserve the retained cases.
+        if (
+            self._translation_template is not None
+            and not self._projection
+            and isinstance(target, multistring)
+            and target == self._target
+        ):
+            return
+        base.NamedPluralUnit.target.fset(self, target)
+
+    def _get_plural_forms(self) -> dict[str, str] | None:
+        if (
+            self._translation_template is not None
+            and self._translation_template.get("select", {}).get("feature") != "plural"
+        ):
+            return None
+        return super()._get_plural_forms()
+
+    def _replace_plural_forms(self, forms: dict[str, str]) -> None:
+        if not forms and self._get_plural_forms() == {}:
+            return
+        super()._replace_plural_forms(forms)
+
+    def __eq__(self, other):
+        return super().__eq__(other) and (
+            not isinstance(other, GoTextJsonUnit)
+            or self._translation() == other._translation()
+        )
+
+    __hash__ = base.TranslationUnit.__hash__
+
+    def _has_target_text(self) -> bool:
+        if super()._has_target_text():
+            return True
+        translation = self._translation()
+        if not isinstance(translation, dict):
+            return False
+        return any(
+            case.get("msg") if isinstance(case, dict) else case
+            for case in translation.get("select", {}).get("cases", {}).values()
+        )
+
+    def _translation(self):
         target = self.target
-        if isinstance(target, multistring):
-            plural_tags = self._store.get_plural_tags(target)  # ty:ignore[unresolved-attribute]
-            strings = self.sync_plural_count(target, plural_tags)
-            target = {
-                "select": {
-                    "feature": "plural",
-                }
-            }
-            if self.placeholders:
-                target["select"]["arg"] = self.placeholders[0]["id"]
-            target["select"]["cases"] = {
-                plural: {"msg": strings[offset]}
-                for offset, plural in enumerate(plural_tags)
-            }  # ty:ignore[invalid-assignment]
+        forms = self._get_plural_forms()
+        if forms is not None:
+            template = self._translation_template or {}
+            selector = dict(template.get("select", {"feature": "plural"}))
+            if not template and self.placeholders:
+                selector["arg"] = self.placeholders[0]["id"]
+            cases = dict(selector.get("cases", {}))
+            for key in (cases.keys() & set(cldr_plural_categories)) - forms.keys():
+                del cases[key]
+            for key, text in forms.items():
+                case = cases.get(key, {})
+                cases[key] = {**case, "msg": text} if isinstance(case, dict) else text
+            target = {**template, "select": {**selector, "cases": cases}}
+        elif isinstance(target, multistring) and self._translation_template is not None:
+            target = self._translation_template
+        return target
+
+    def getvalue(self):
         value = {"id": self._unitid.parts if self._unitid else self.getid()}
         if self.message:
             value["message"] = self.message
@@ -679,7 +893,7 @@ class GoTextJsonUnit(BaseJsonUnit):
             value["fuzzy"] = self.fuzzy
         if self.position:
             value["position"] = self.position
-        value["translation"] = target
+        value["translation"] = self._translation()
         if self.placeholders:
             value["placeholders"] = self.placeholders
         return value
@@ -703,6 +917,13 @@ class GoTextJsonFile(JsonFile):
     """
 
     UnitClass = GoTextJsonUnit
+    _json_entry_kind = "["
+    _json_entry_wrapper = "messages"
+
+    def addunit(self, unit) -> None:
+        if isinstance(unit, GoTextJsonUnit):
+            unit.bind_plural_projection(self)
+        super().addunit(unit)
 
     def _extract_units(
         self,
@@ -745,14 +966,13 @@ class GoTextJsonFile(JsonFile):
                     raise base.ParseError(
                         f"gotext translation cases do not contain object: {cases!r}"
                     )
-                # Ordered list of plurals
-                translation = multistring(
-                    [
-                        _get_msg(cases, key)
-                        for key in cldr_plural_categories
-                        if key in cases
-                    ]
-                )
+                forms = {
+                    key: _get_msg(cases, key)
+                    for key in cases
+                    if key in cldr_plural_categories
+                }
+                tags = [key for key in cldr_plural_categories if key in forms]
+                translation = multistring([forms[key] for key in tags] or [""])
             elif translation is not None and not isinstance(translation, (str, int)):
                 raise base.ParseError(
                     f"gotext translation does not contain string: {translation!r}"
@@ -769,6 +989,12 @@ class GoTextJsonFile(JsonFile):
                 fuzzy=value.get("fuzzy", None),
                 position=value.get("position", None),
             )
+            if isinstance(translation, multistring):
+                unit._translation_template = value["translation"]
+                if tags or select.get("feature") == "plural":
+                    # Keep a default positional slot for exact-only selectors.
+                    # An empty explicit mapping emits no category cases.
+                    unit.set_plural_projection(forms, tags or ("other",))
             unit.setid(value.get("id", ""))
             yield unit
 
@@ -782,17 +1008,40 @@ class GoTextJsonFile(JsonFile):
         out.write(b"\n")
 
 
-class GoI18NJsonUnit(FlatJsonUnit):
-    ID_FORMAT = "{}"
+class _GoI18NJsonUnit(base.NamedPluralUnit, FlatJsonUnit):
+    """Shared support for promoting scalar Go-i18n messages to named forms."""
 
+    # Source and target refer to the same translation in this monolingual format.
+    rich_source = base.TranslationUnit.rich_target
+
+    ID_FORMAT = "{}"
+    _plural_fields: dict | None = None
+
+    def merge(
+        self, otherunit, overwrite=False, comments=True, authoritative=False
+    ) -> None:
+        forms = otherunit._plural_forms_for_merge()
+        if (
+            forms
+            and self.plural_forms is None
+            and (overwrite or not self._has_target_text())
+        ):
+            tags = tuple(tag for tag in cldr_plural_categories if tag in forms)
+            if tags:
+                self.set_plural_projection({tag: forms[tag] for tag in tags}, tags)
+                self._projection_language = self._receiver_projection_language(
+                    self._projection_language
+                )
+                return
+        super().merge(otherunit, overwrite, comments, authoritative)
+
+
+class GoI18NJsonUnit(_GoI18NJsonUnit):
     def getvalue(self):
-        target = self.target
-        if isinstance(target, multistring):
-            plural_tags = self._store.get_plural_tags(target)  # ty:ignore[unresolved-attribute]
-            strings = self.sync_plural_count(target, plural_tags)
-            target = {
-                plural: strings[offset] for offset, plural in enumerate(plural_tags)
-            }
+        forms = self._get_plural_forms()
+        target = (
+            self.target if forms is None else {**(self._plural_fields or {}), **forms}
+        )
         value = {"id": self.getid()}
         if self.notes:
             value["description"] = self.notes
@@ -811,6 +1060,12 @@ class GoI18NJsonFile(JsonFile):
     """
 
     UnitClass = GoI18NJsonUnit
+    _json_entry_kind = "["
+
+    def addunit(self, unit) -> None:
+        if isinstance(unit, GoI18NJsonUnit):
+            unit.bind_plural_projection(self)
+        super().addunit(unit)
 
     def _extract_units(
         self,
@@ -830,20 +1085,15 @@ class GoI18NJsonFile(JsonFile):
             translation = value.get("translation", "")
             if isinstance(translation, dict):
                 # Ordered list of plurals
-                try:
-                    translation = multistring(
-                        [
-                            require_json_string(
-                                translation.get(key), f"Key {item!r} plural {key!r}"
-                            )
-                            for key in cldr_plural_categories
-                            if key in translation
-                        ]
-                    )
-                except (TypeError, ValueError) as error:
-                    raise base.ParseError(
-                        f'"{item}" is an object but does not contain plurals. Maybe this is not a go-i18n JSON file?'
-                    ) from error
+                forms = {
+                    key: require_json_string(text, f"Plural form {key!r}")
+                    for key, text in translation.items()
+                    if key in cldr_plural_categories
+                }
+                if not forms:
+                    raise base.ParseError("Translation object does not contain plurals")
+                tags = [key for key in cldr_plural_categories if key in forms]
+                translation = multistring([forms[key] for key in tags])
             elif translation is not None and not isinstance(translation, (str, int)):
                 raise base.ParseError(
                     f"go-i18n translation does not contain string: {translation!r}"
@@ -855,6 +1105,13 @@ class GoI18NJsonFile(JsonFile):
                 item,
                 description,
             )
+            if isinstance(translation, multistring):
+                unit._plural_fields = {
+                    key: text
+                    for key, text in value["translation"].items()
+                    if key not in cldr_plural_categories
+                }
+                unit.set_plural_projection(forms, tags)
             unit.setid(item, unitid=self.UnitClass.IdClass.from_key(item))
             yield unit
 
@@ -864,26 +1121,48 @@ class GoI18NJsonFile(JsonFile):
         out.write(b"\n")
 
 
-class GoI18NV2JsonUnit(FlatJsonUnit):
-    ID_FORMAT = "{}"
+class GoI18NV2JsonUnit(_GoI18NJsonUnit):
+    def merge(
+        self, otherunit, overwrite=False, comments=True, authoritative=False
+    ) -> None:
+        if isinstance(otherunit, GoI18NV2JsonUnit):
+            if not overwrite and self._has_target_text():
+                return
+            forms = otherunit._get_plural_forms()
+            if forms is not None:
+                self.set_plural_projection(forms, otherunit._projection)
+                self._projection_language = self._receiver_projection_language(
+                    self._projection_language
+                )
+                return
+        if (
+            isinstance(self.target, multistring)
+            and self.plural_forms is None
+            and isinstance(otherunit.target, str)
+            and not isinstance(otherunit.target, multistring)
+            and (overwrite or not self._has_target_text())
+        ):
+            self._merge_scalar_target("other", otherunit.target)
+            return
+        super().merge(otherunit, overwrite, comments, authoritative)
+
+    def _merge_scalar_target(self, tag: str, text: str) -> None:
+        # A scalar replaces the v2 message's translation, retaining its metadata.
+        self.set_plural_projection({tag: text}, (tag,))
+        self._projection_language = self._receiver_projection_language(
+            self._projection_language
+        )
 
     def converttarget(self):
-        # Special handling of single translations
-        if not isinstance(self.target, multistring) or len(self.target.strings) == 1:
+        forms = self._get_plural_forms()
+        if forms is None:
             if self.notes:
                 return {"description": self.notes, "other": self.target}
             return self.target
-
-        target = {}
+        fields = dict(self._plural_fields or {})
         if self.notes:
-            target["description"] = self.notes
-
-        plural_tags = self._store.get_plural_tags(self.target)  # ty:ignore[unresolved-attribute]
-        strings = self.sync_plural_count(self.target, plural_tags)
-        for offset, plural in enumerate(plural_tags):
-            target[plural] = strings[offset]
-
-        return target
+            fields["description"] = self.notes
+        return {**fields, **forms}
 
 
 class GoI18NV2JsonFile(JsonFile):
@@ -897,6 +1176,12 @@ class GoI18NV2JsonFile(JsonFile):
     """
 
     UnitClass = GoI18NV2JsonUnit
+    _json_entry_kind = "{"
+
+    def addunit(self, unit) -> None:
+        if isinstance(unit, GoI18NV2JsonUnit):
+            unit.bind_plural_projection(self)
+        super().addunit(unit)
 
     def _extract_units(
         self,
@@ -915,20 +1200,15 @@ class GoI18NV2JsonFile(JsonFile):
                     raise base.ParseError(
                         f"Key {id!r} does not contain string or object: {value!r}"
                     )
-                try:
-                    translation = multistring(
-                        [
-                            require_json_string(
-                                value.get(key), f"Key {id!r} plural {key!r}"
-                            )
-                            for key in cldr_plural_categories
-                            if key in value
-                        ]
-                    )
-                except (TypeError, ValueError) as error:
-                    raise base.ParseError(
-                        f'"{id}" is an object but does not contain plurals. Maybe this is not a go-i18n v2 JSON file?'
-                    ) from error
+                forms = {
+                    key: require_json_string(text, f"Plural form {key!r}")
+                    for key, text in value.items()
+                    if key in cldr_plural_categories
+                }
+                if not forms:
+                    raise base.ParseError("Translation object does not contain plurals")
+                tags = [key for key in cldr_plural_categories if key in forms]
+                translation = multistring([forms[key] for key in tags])
                 description = value.get("description", "")
                 description = require_json_string(
                     description, f"Key {id!r} description"
@@ -938,6 +1218,12 @@ class GoI18NV2JsonFile(JsonFile):
                     id,
                     description,
                 )
+                unit._plural_fields = {
+                    key: text
+                    for key, text in value.items()
+                    if key not in cldr_plural_categories and key != "description"
+                }
+                unit.set_plural_projection(forms, tags)
             unit.setid(id, unitid=self.UnitClass.IdClass.from_key(id))
             yield unit
 
@@ -991,6 +1277,15 @@ class ARBJsonFile(JsonFile):
     """
 
     UnitClass = ARBJsonUnit
+    _json_entry_kind = "{"
+
+    @staticmethod
+    def _json_entry_group(key: str) -> str | None:
+        if key.startswith("@@"):
+            return "@@"
+        if key.startswith("@"):
+            return None
+        return key
 
     def __init__(self, inputfile=None, filter=None, **kwargs) -> None:
         super().__init__(inputfile, filter, **kwargs)
@@ -1066,6 +1361,7 @@ class FormatJSJsonFile(JsonFile):
     """
 
     UnitClass = FormatJSJsonUnit
+    _json_entry_kind = "{"
 
     def _extract_units(
         self,
@@ -1136,6 +1432,8 @@ class NextcloudJsonFile(JsonFile[NextcloudJsonUnit]):
     """
 
     UnitClass = NextcloudJsonUnit
+    _json_entry_kind = "{"
+    _json_entry_wrapper = "translations"
 
     def __init__(
         self,
@@ -1144,9 +1442,9 @@ class NextcloudJsonFile(JsonFile[NextcloudJsonUnit]):
         **kwargs,
     ) -> None:
         """Construct a Nextcloud JSON file."""
-        super().__init__(inputfile, filter, **kwargs)
         # Store top-level elements outside 'translations' for preservation
         self._metadata: dict[str, Any] = {}
+        super().__init__(inputfile, filter, **kwargs)
 
     def _extract_units(
         self,
@@ -1193,6 +1491,8 @@ class NextcloudJsonFile(JsonFile[NextcloudJsonUnit]):
         # Build translations dictionary
         translations = {}
         for unit in self.units:
+            if not unit.istranslated():
+                continue
             key = unit.getid()
             value = unit.converttarget()
             translations[key] = value
@@ -1272,6 +1572,13 @@ class RESJSONFile(JsonFile):
     """
 
     UnitClass = RESJSONUnit
+    _json_entry_kind = "{"
+
+    @staticmethod
+    def _json_entry_group(key: str) -> str:
+        if key.startswith("_") and "." in key[1:]:
+            return key[1:].rsplit(".", 1)[0]
+        return key
 
     def _extract_units(
         self,
@@ -1284,12 +1591,7 @@ class RESJSONFile(JsonFile):
     ):
         data = require_json_dict(data, "RESJSON")
         # First pass: identify all actual keys (not metadata)
-        key_map = {
-            key: key.removeprefix("_").rsplit(".", 1)[0]
-            if key.startswith("_") and "." in key[1:]
-            else key
-            for key in data
-        }
+        key_map = {key: self._json_entry_group(key) for key in data}
         # Second pass: collect metadata for each actual key, preserving order
         metadata = defaultdict(dict)
         translations = defaultdict(str)

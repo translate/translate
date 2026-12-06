@@ -356,6 +356,21 @@ def htmlentitydecode(source: str) -> str:
     return entitydecode(source, html.entities.name2codepoint)
 
 
+def _unicode_escape(charnum: int) -> str:
+    r"""
+    Return the ``\uXXXX`` escape for a code point.
+
+    Java only knows four-digit escapes, so code points above U+FFFF are
+    written as a UTF-16 surrogate pair.
+    """
+    if charnum > 0xFFFF:
+        charnum -= 0x10000
+        high = 0xD800 + (charnum >> 10)
+        low = 0xDC00 + (charnum & 0x3FF)
+        return f"\\u{high:04X}\\u{low:04X}"
+    return f"\\u{charnum:04X}"
+
+
 def javapropertiesencode(source: str, encoding: str | None = None) -> str:
     r"""
     Encodes source in the escaped-unicode encoding used by Java
@@ -409,11 +424,11 @@ def javapropertiesencode(source: str, encoding: str | None = None) -> str:
                     char.encode(encoding)
                     output.append(str(char))
                 except (UnicodeEncodeError, LookupError):
-                    output.append(f"\\u{charnum:04X}")
+                    output.append(_unicode_escape(charnum))
             elif valid:
                 output.append(str(char))
             else:
-                output.append(f"\\u{charnum:04X}")
+                output.append(_unicode_escape(charnum))
 
     return "".join(output)
 
@@ -432,7 +447,7 @@ def java_utf8_properties_encode(source: str) -> str:
     return "".join(output)
 
 
-def xwiki_properties_encode(source: str, encoding: str) -> str:
+def xwiki_properties_encode(source: str, encoding: str | None) -> str:
     if re.search(r"\{[0-9]+\}", source):
         source = source.replace("'", "''")
     if encoding == "utf-8":
@@ -512,6 +527,9 @@ def escapecontrols(source: str) -> str:
     return source.translate(controlchars_trans)
 
 
+_LOW_SURROGATE_ESCAPE = re.compile(r"\\[uU]([dD][c-fC-F][0-9a-fA-F]{2})")
+
+
 def propertiesdecode(source: str) -> str:
     """
     Decodes source from the escaped-unicode encoding used by .properties
@@ -539,17 +557,15 @@ def propertiesdecode(source: str) -> str:
             return chr(i)
         return f"\\u{i:04x}"
 
-    while s < len(source):
-        c = source[s]
-        if c != "\\":
-            output.append(c)
-            s += 1
-            continue
-        s += 1
-        if s >= len(source):
+    end = len(source)
+    # copy each run of plain text up to the next backslash as one slice
+    while (e := source.find("\\", s)) != -1:
+        output.append(source[s:e])
+        s = e + 1
+        if s >= end:
             # this is an escape at the end of the line, which implies
             # a continuation..., return the escape to inform the parser
-            output.append(c)
+            output.append("\\")
             continue
         c = source[s]
         s += 1
@@ -561,23 +577,28 @@ def propertiesdecode(source: str) -> str:
         # \uXXXX escapes
         # \UXXXX escapes
         elif c in "uU":
-            digits = 4
             x = 0
-            for digit in range(digits):
-                if s + digit >= len(source):
-                    digits = digit
-                    break
-                c = source[s + digit].lower()
-                if c.isdigit() or c in "abcdef":
-                    x <<= 4
-                    if c.isdigit():
-                        x += ord(c) - ord("0")
-                    else:
-                        x += ord(c) - ord("a") + 10
+            # consume up to four hex digits, stopping at the first non-hex one
+            for c in source[s : s + 4]:
+                c = c.lower()
+                if c.isdigit():
+                    x = (x << 4) + ord(c) - ord("0")
+                elif c in "abcdef":
+                    x = (x << 4) + ord(c) - ord("a") + 10
                 else:
-                    digits = digit
                     break
-            s += digits
+                s += 1
+            if 0xD800 <= x <= 0xDBFF:
+                # A high surrogate followed by a \uXXXX low surrogate is how
+                # Java writes a code point above U+FFFF.
+                low = _LOW_SURROGATE_ESCAPE.match(source, s)
+                if low:
+                    x = (
+                        0x10000
+                        + ((x - 0xD800) << 10)
+                        + (int(low.group(1), 16) - 0xDC00)
+                    )
+                    s = low.end()
             output.append(unichr2(x))
         elif c == "N":
             if source[s] != "{":
@@ -598,6 +619,7 @@ def propertiesdecode(source: str) -> str:
             s = e + 1
         else:
             output.append(c)  # Drop any \ that we don't specifically handle
+    output.append(source[s:])
     return "".join(output)
 
 

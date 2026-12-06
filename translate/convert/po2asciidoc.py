@@ -25,8 +25,10 @@ for examples and usage instructions.
 
 import os
 import sys
+from functools import partial
 
 from translate.convert import convert
+from translate.convert._po_lookup import POTranslationLookup
 from translate.misc.optrecurse import ProgressBar
 from translate.storage import asciidoc, po
 
@@ -44,33 +46,13 @@ class AsciiDocTranslator:
 
         outputstore = asciidoc.AsciiDocFile(
             inputfile=templatefile,
-            callback=self._lookup,
+            location_lookup_callback=partial(
+                POTranslationLookup(self.inputstore, self.includefuzzy),
+                filename=getattr(templatefile, "name", None),
+            ),
         )
         outputfile.write(outputstore.filesrc.encode("utf-8"))
         return 1
-
-    def _lookup(self, string):
-        """
-        Look up translation for a source string.
-
-        Args:
-            string: The source string to look up.
-
-        Returns:
-            The translated string if found and translated, otherwise the original string.
-
-        """
-        # sourceindex.get() returns a tuple/list of matching units, or None if not found
-        units = self.inputstore.sourceindex.get(string, None)
-        if units is None:
-            return string
-        # Get the first matching unit
-        unit = units[0]
-        if unit.istranslated():
-            return unit.target
-        if self.includefuzzy and unit.isfuzzy():
-            return unit.target
-        return unit.source
 
 
 class PO2AsciiDocOptionParser(convert.ConvertOptionParser):

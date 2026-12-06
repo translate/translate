@@ -26,7 +26,8 @@ for examples and usage instructions.
 import textwrap
 
 from translate.convert import convert
-from translate.storage import factory, txt
+from translate.convert._po_lookup import POTranslationLookup
+from translate.storage import factory, po, txt
 
 
 class po2txt:
@@ -93,7 +94,7 @@ class po2txt:
         target format.
         """
         # Parse the template file using TxtFile to segment it the same way txt2po does
-        self.template_file.seek(0)  # ty:ignore[unresolved-attribute]
+        self.template_file.seek(0)  # ty:ignore[missing-union-attribute]
         template_store = txt.TxtFile(
             self.template_file,
             encoding=self.encoding,
@@ -101,15 +102,20 @@ class po2txt:
             no_segmentation=self.no_segmentation,
         )
 
-        # Create a lookup dictionary for translations
+        po_lookup = (
+            POTranslationLookup(self.source_store, self.include_fuzzy)
+            if isinstance(self.source_store, po.pofile)
+            else None
+        )
         translation_dict = {}
-        for unit in self.source_store.units:
-            if (
-                unit.istranslatable()
-                and unit.istranslated()
-                and (not unit.isfuzzy() or self.include_fuzzy)
-            ):
-                translation_dict[unit.source] = self.wrapmessage(unit.target)
+        if po_lookup is None:
+            for unit in self.source_store.units:
+                if (
+                    unit.istranslatable()
+                    and unit.istranslated()
+                    and (not unit.isfuzzy() or self.include_fuzzy)
+                ):
+                    translation_dict[unit.source] = self.wrapmessage(unit.target)
 
         # Build the result by going through each template unit
         result_parts = []
@@ -118,10 +124,17 @@ class po2txt:
             if i > 0:
                 result_parts.append("\n\n")
 
-            # Look up the translation, or use the original text
-            translated_text = translation_dict.get(
-                template_unit.source, template_unit.source
-            )
+            source = template_unit.source
+            if po_lookup is None:
+                translated_text = translation_dict.get(source, source)
+            else:
+                locations = template_unit.getlocations()
+                target = po_lookup(
+                    source,
+                    locations[0] if locations else None,
+                    filename=template_store.filename,
+                )
+                translated_text = source if target is None else self.wrapmessage(target)
 
             # Reconstruct with pretext and posttext
             result_parts.append(

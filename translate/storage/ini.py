@@ -31,21 +31,52 @@ b : a string
 
 import re
 import uuid
+from configparser import ParsingError
 from io import StringIO
+from typing import TYPE_CHECKING, cast
 
 from translate.storage import base
 
+if TYPE_CHECKING:
+    from iniparse.config import Undefined
+    from iniparse.ini import INISection
+
 try:
-    from iniparse import INIConfig, change_comment_syntax
+    from iniparse import INIConfig
+    from iniparse.ini import (
+        CommentLine,
+        ContinuationLine,
+        EmptyLine,
+        OptionLine,
+        SectionLine,
+    )
 except ImportError as error:
     raise ImportError("Missing iniparse library.") from error
 
 
-location_re = re.compile(r"\[(?P<section>.+)\](?P<entry>.+)")
+location_re = re.compile(r"\[(?P<section>[^\]]+)\](?P<entry>.+)")
 
-# Disable treating anything starting with rem as a comment, this changes
-# global iniparse state
-change_comment_syntax(allow_rem=False)
+
+def _split_location(location: str) -> tuple[str, str]:
+    match = location_re.fullmatch(location)
+    if match is None:
+        return "default", location
+    return match["section"], match["entry"]
+
+
+class _ToolkitCommentLine(CommentLine):
+    regex = re.compile(r"^(?P<csep>[%;#])(?P<comment>.*)$")
+
+
+class _ToolkitINIConfig(INIConfig):
+    _line_types = [
+        EmptyLine,
+        _ToolkitCommentLine,
+        SectionLine,
+        OptionLine,
+        ContinuationLine,
+    ]
+
 
 dialects = {}
 
@@ -92,12 +123,42 @@ class iniunit(base.TranslationUnit):
     def __init__(self, source=None, **kwargs) -> None:
         if source:
             self.source = source
-            self.location = f"[default]{hex(hash(source))}"
+            self._location = f"[default]{hex(hash(source))}"
         else:
-            self.location = f"[default]{uuid.uuid4()!s}"
+            self._location = f"[default]{uuid.uuid4()!s}"
         super().__init__(source)
 
-    def addlocation(self, location) -> None:
+    def validate_id(self, value: str) -> None:
+        """Check whether a proposed location preserves its section and option."""
+        super().validate_id(value)
+        if "\r" in value or "\n" in value:
+            raise ValueError("INI keys cannot contain line breaks")
+
+        section, entry = _split_location(value)
+        try:
+            config = _ToolkitINIConfig(
+                StringIO(f"[{section}]\n{entry} = value\n"), optionxformvalue=str
+            )
+        except ParsingError as error:
+            raise ValueError("INI key cannot be represented") from error
+
+        if list(config) == [section]:
+            options = cast("INISection", config[section])
+            if list(options) == [entry] and options[entry] == "value":
+                return
+        raise ValueError("INI key cannot be represented")
+
+    @property
+    def location(self) -> str:
+        return self._location
+
+    @location.setter
+    def location(self, value: str) -> None:
+        self.validate_id(value)
+        self._invalidate_store_indexes()
+        self._location = value
+
+    def addlocation(self, location: str) -> None:
         self.location = location
 
     def getlocations(self):
@@ -144,23 +205,19 @@ class inifile(base.TranslationStore):
         )
 
     def serialize(self, out) -> None:
-        outinifile = self._inifile or INIConfig(optionxformvalue=None)
+        outinifile = self._inifile or _ToolkitINIConfig(optionxformvalue=str)
         for unit in self.units:
+            # iniparse and the Inno dialect only handle LF as a value newline.
+            target = str(unit.target).replace("\r\n", "\n").replace("\r", "\n")
+            value = self._dialect.escape(target)
             for location in unit.getlocations():
-                match = location_re.match(location)
-                if match is None:
-                    section = "default"
-                    entry = location
-                else:
-                    section = match.groupdict()["section"]
-                    entry = match.groupdict()["entry"]
-                value = self._dialect.escape(unit.target)
-                outinifile[section][entry] = value
+                section, entry = _split_location(location)
+                cast("INISection | Undefined", outinifile[section])[entry] = value
         if outinifile:
             output = self._normalize_newlines(str(outinifile))
             out.write(output.encode(self.encoding))
 
-    def parse(self, input) -> None:  # ty:ignore[invalid-method-override]
+    def parse(self, input) -> None:  # ty:ignore[lost-keyword-for-regular-parameter]
         """
         Parse INI data from a path or in-memory content.
 
@@ -188,10 +245,12 @@ class inifile(base.TranslationStore):
             decoded = input
 
         self.newline = self._detect_newline(decoded)
-        self._inifile = INIConfig(StringIO(decoded), optionxformvalue=None)
+        self._inifile = _ToolkitINIConfig(StringIO(decoded), optionxformvalue=str)
 
         for section in self._inifile:
-            for entry in self._inifile[section]:
-                source = self._dialect.unescape(self._inifile[section][entry])
+            section_data = cast("INISection", self._inifile[section])
+            for entry in section_data:
+                source = self._dialect.unescape(section_data[entry])
                 newunit = self.addsourceunit(source)
-                newunit.addlocation(f"[{section}]{entry}")
+                # Preserve parsed keys even if new keys would fail validation.
+                newunit._location = f"[{section}]{entry}"

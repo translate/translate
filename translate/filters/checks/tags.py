@@ -23,17 +23,21 @@ from __future__ import annotations
 
 import re
 
-# The name of the XML tag
-tagname_re = re.compile(r"<[\s]*([\w\/]*).*?(/)?[\s]*>", re.DOTALL)
+# Read names up to a markup delimiter, including namespace prefixes.
+_name = r"""[^\s/<>=!?"']"""
+tagname_re = re.compile(rf"<\s*(/?{_name}*).*?(/)?\s*>", re.DOTALL)
 
 # We allow escaped quotes, probably for old escaping style of OOo helpcontent
 # TODO: remove escaped strings once usage is audited
-property_re = re.compile(r""" (\w*)=((\\?".*?\\?")|(\\?'.*?\\?'))""")
+property_re = re.compile(
+    rf"""\s({_name}+)\s*=\s*((\\?".*?\\?")|(\\?'.*?\\?'))""", re.DOTALL
+)
 
 # The whole tag
 tag_re = re.compile(r"<[^>]+>")
 
 TagProperty = tuple[str | None, str | None, str | None]
+_Tag = tuple[TagProperty, ...]
 
 
 def tagname(string: str) -> str:
@@ -81,19 +85,53 @@ def tagproperties(matches: list[str], ignore: list[TagProperty]) -> list[TagProp
         # Now we isolate the attribute pairs.
         pairs = property_re.findall(match)
 
-        for property, value, _a, _b in pairs:
+        for attribute, value, _a, _b in pairs:
             # Strip the quotes:
-            value = value[1:-1]
-
-            canignore = False
-
-            if (tag, property, value) in ignore or intuplelist(
-                (tag, property, value), ignore
-            ) != (tag, property, value):
-                canignore = True
-                break
-
-            if not canignore:
-                properties += [(tag, property, value)]
+            pair = (tag, attribute, value[1:-1])
+            if pair not in ignore and intuplelist(pair, ignore) == pair:
+                properties.append(pair)
 
     return properties
+
+
+def match_reordered_tags(source: list[_Tag], target: list[_Tag]) -> bool:
+    """Compare tag sequences while allowing structurally identical siblings to move."""
+    if source == target:
+        return True
+    if [tag[0] for tag in source] != [tag[0] for tag in target]:
+        return False
+
+    shapes: dict[tuple[str, tuple[int, ...]], int] = {}
+    subtrees: dict[tuple[int, _Tag, tuple[int, ...]], int] = {}
+
+    def signature(tags: list[_Tag]) -> tuple[int, ...] | None:
+        # Walk backwards so HTML void tags and unmatched openings can be
+        # treated as leaves while matching the surrounding opening and closing tags.
+        nodes: list[tuple[int, int]] = []
+        closing_tags: list[tuple[str, int]] = []
+        for tag in reversed(tags):
+            name = tag[0][0] or ""
+            children: list[tuple[int, int]] = []
+            if name.startswith("/"):
+                closing_tags.append((name[1:], len(nodes)))
+            elif closing_tags and name == closing_tags[-1][0]:
+                _, start = closing_tags.pop()
+                children = nodes[start:]
+                del nodes[start:]
+
+            # Keep child tag shapes in order and compare complete subtrees
+            # within that shape, so a declaration moves with its descendants.
+            shape = (name, tuple(child_shape for child_shape, _ in children))
+            shape_id = shapes.setdefault(shape, len(shapes))
+            subtree = (shape_id, tag, tuple(sorted(child for _, child in children)))
+            subtree_id = subtrees.setdefault(subtree, len(subtrees))
+            nodes.append((shape_id, subtree_id))
+
+        # A stray closing tag makes the structure ambiguous. In this case
+        # only an exact match of normalized tags is accepted.
+        if closing_tags:
+            return None
+        return tuple(sorted(subtree_id for _, subtree_id in nodes))
+
+    source_signature = signature(source)
+    return source_signature is not None and source_signature == signature(target)

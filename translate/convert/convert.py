@@ -286,7 +286,9 @@ class ConvertOptionParser(optrecurse.RecursiveOptionParser):
         else:
             timecheck_output_path = fulloutputpath
 
-        if options.timestamp and _output_is_newer(fullinputpath, timecheck_output_path):
+        if options.timestamp and _output_is_newer(
+            fullinputpath, timecheck_output_path, fulltemplatepath
+        ):
             return False
 
         return super().processfile(
@@ -590,7 +592,9 @@ class ArchiveConvertOptionParser(ConvertOptionParser):
         self, fileprocessor, options, fullinputpath, fulloutputpath, fulltemplatepath
     ):
         """Run an individual conversion."""
-        if options.timestamp and _output_is_newer(fullinputpath, fulloutputpath):
+        if options.timestamp and _output_is_newer(
+            fullinputpath, fulloutputpath, fulltemplatepath
+        ):
             return False
 
         if self.isarchive(options.output, "output"):
@@ -612,9 +616,9 @@ class ArchiveConvertOptionParser(ConvertOptionParser):
         )
 
 
-def _output_is_newer(input_path, output_path):
+def _output_is_newer(input_path, output_path, template_path=None):
     """
-    Check if input_path was not modified since output_path was generated,
+    Check if the input and template were unmodified since the output was generated,
     used to avoid needless regeneration of output.
     """
     if not input_path or not output_path:
@@ -626,7 +630,11 @@ def _output_is_newer(input_path, output_path):
     input_mtime = os.path.getmtime(input_path)
     output_mtime = os.path.getmtime(output_path)
 
-    return output_mtime > input_mtime
+    if output_mtime <= input_mtime:
+        return False
+    return not template_path or (
+        os.path.exists(template_path) and output_mtime > os.path.getmtime(template_path)
+    )
 
 
 def should_output_store(store, threshold):
@@ -654,6 +662,32 @@ def should_output_store(store, threshold):
     return percent >= threshold
 
 
+def relative_source_filename(filename: str) -> str:
+    """Express an absolute source filename relative to the working directory."""
+    if not isinstance(filename, str) or not os.path.isabs(filename):
+        return filename
+    try:
+        return os.path.relpath(filename)
+    except ValueError:
+        # Windows cannot make paths on different drives relative.
+        return filename
+
+
+def relative_source_locations(locations: list[str], filename: str | None) -> list[str]:
+    """Replace an absolute filename in source locations, preserving their suffixes."""
+    if not isinstance(filename, str):
+        return locations
+    relative = relative_source_filename(filename)
+    if relative == filename:
+        return locations
+    return [
+        f"{relative}{location[len(filename) :]}"
+        if location.startswith(f"{filename}:")
+        else location
+        for location in locations
+    ]
+
+
 class DocpathMerger:
     """
     Mixin class for merging translations using docpath-based matching.
@@ -672,6 +706,8 @@ class DocpathMerger:
         template_store_class=None,
         filter_header=False,
         process_unit_callback=None,
+        *,
+        relative_locations=False,
     ) -> None:
         """
         Merge translation from inputfile with source from templatefile using docpath matching.
@@ -683,6 +719,7 @@ class DocpathMerger:
         :param template_store_class: Class to parse the template file (defaults to input_store_class)
         :param filter_header: Whether to skip units where isheader() returns True
         :param process_unit_callback: Optional callback to process each unit (unit, po_unit) -> None
+        :param relative_locations: Write source locations relative to the working directory
         """
         if template_store_class is None:
             template_store_class = input_store_class
@@ -711,7 +748,12 @@ class DocpathMerger:
 
             docpath = templateunit.getdocpath()
             storeunit = outputstore.addsourceunit(templateunit.source)
-            storeunit.addlocations(templateunit.getlocations())
+            locations = templateunit.getlocations()
+            if relative_locations:
+                locations = relative_source_locations(
+                    locations, templateparser.filename
+                )
+            storeunit.addlocations(locations)
 
             # Set target from matching input unit if found
             if docpath and docpath in input_index:

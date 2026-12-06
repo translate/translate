@@ -43,6 +43,51 @@ Registered learners {#registered}
             "--------------------------------\n"
         )
 
+    @pytest.mark.parametrize(
+        ("no_placeholders", "guide", "image"),
+        [
+            (False, "[the setup guide]{1}", "![]{1}"),
+            (True, "[the setup guide](../setup.mdx#start)", "![](/img/example.webp)"),
+        ],
+    )
+    def test_documentation_note_keeps_links_breaks_and_paths(
+        self, no_placeholders: bool, guide: str, image: str
+    ) -> None:
+        content = (
+            b"---\nsidebar_position: 2\n---\n\n"
+            b"## Quick start {/* #quick-start */}\n\n"
+            b"> [!NOTE]\n>\n"
+            b"> See [the setup guide](../setup.mdx#start) before continuing.  \n"
+            b"> Keep the guide nearby.\n>\n"
+            b"> ![](/img/example.webp)\n\n"
+            b"Continue below.\n"
+        )
+        store = mdx_store(
+            content,
+            extract_frontmatter=False,
+            no_placeholders=no_placeholders,
+        )
+
+        assert [
+            (unit.source, unit.getlocations(), unit.getdocpath())
+            for unit in store.units
+        ] == [
+            ("Quick start", [":1"], "h2[1]"),
+            ("[!NOTE]", [":3"], "h2[1]/blockquote[1]/p[1]"),
+            (
+                f"See {guide} before continuing.\nKeep the guide nearby.",
+                [":3"],
+                "h2[1]/blockquote[1]/p[2]",
+            ),
+            (image, [":3"], "h2[1]/blockquote[1]/p[3]"),
+            ("Continue below.", [":10"], "h2[1]/p[1]"),
+        ]
+        assert store.filesrc == (
+            content.decode()
+            .replace("before continuing.  \n", "before continuing.\\\n")
+            .replace("\n>\n", "\n> \n")
+        )
+
     def test_explicit_heading_id_does_not_expose_other_expression(self):
         content = b"""### Result {value} {/* #result */}
 
@@ -667,3 +712,24 @@ After.
         store = mdx_store(content)
         assert sources(store) == ["After."]
         assert not any("MDX_BLOCK" in source for source in sources(store))
+
+    def test_restore_blocks_preserves_padding_and_extra_blank_lines(self):
+        store = MDXFile()
+        padded = store._make_placeholder("first\nsecond\nthird", source_line_count=3)
+        single = store._make_placeholder("last", source_line_count=1)
+
+        result = store._restore_mdx_blocks(
+            padded + "\n\n" + single + "\n<!-- MDX_BLOCK_999 -->"
+        )
+
+        assert result == "first\nsecond\nthird\n\nlast\n<!-- MDX_BLOCK_999 -->"
+
+    def test_restore_many_blocks(self):
+        store = MDXFile()
+        placeholders = [
+            store._make_placeholder(f"Block {index}") for index in range(1000)
+        ]
+
+        assert store._restore_mdx_blocks("\n".join(placeholders)) == "\n".join(
+            f"Block {index}" for index in range(1000)
+        )

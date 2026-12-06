@@ -18,10 +18,184 @@
 
 """Tests for the Markdown classes."""
 
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
+from threading import Event
 from unittest import TestCase
 
-from translate.storage import markdown
+import pytest
+from markdown_it.ruler import Ruler
+
+from translate.storage import base, markdown
+from translate.storage.mdxfile import MDXFile
+
+
+@pytest.mark.parametrize("store_class", [markdown.MarkdownFile, MDXFile])
+def test_concurrent_markdown_parses_compile_rules_independently(
+    monkeypatch, store_class: type[markdown.MarkdownFile]
+) -> None:
+    compiling_rules = Event()
+    finish_compiling = Event()
+    compile_rules = Ruler.__compile__
+
+    def interrupt_rule_compilation(ruler):
+        if not compiling_rules.is_set():
+            # Pause at the point where MarkdownIt publishes its empty rule cache.
+            ruler.__cache__ = {}
+            compiling_rules.set()
+            assert finish_compiling.wait(5)
+        compile_rules(ruler)
+
+    def parse_document(label: str):
+        document = f"Read [{label}][ref].\n\n[ref]: /{label}\n"
+        return store_class.parsefile(BytesIO(document.encode()))
+
+    monkeypatch.setattr(Ruler, "__compile__", interrupt_rule_compilation)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(parse_document, "alpha")
+        try:
+            assert compiling_rules.wait(5)
+            second = executor.submit(parse_document, "beta").result(5)
+        finally:
+            finish_compiling.set()
+        first = first.result(5)
+
+    assert first.filesrc == "Read [alpha][ref].\n\n[ref]: /alpha\n"
+    assert second.filesrc == "Read [beta][ref].\n\n[ref]: /beta\n"
+    assert [unit.source for unit in first.units] == ["ref", "Read [alpha]{1}.", "ref"]
+    assert [unit.source for unit in second.units] == ["ref", "Read [beta]{1}.", "ref"]
+
+
+@pytest.mark.parametrize("no_placeholders", [False, True])
+def test_reference_syntax_order_and_body_locations(no_placeholders: bool) -> None:
+    source = """\
+---
+title: Untouched
+---
+
+[first
+ label]:
+   <résumé here> 'title'
+[second]: /other
+
+> 3. See [the guide][first label] and [inline](<résumé here> (caption)).
+>    - Next
+>
+> 7. Done
+"""
+    store = markdown.MarkdownFile(
+        BytesIO(source.encode()),
+        extract_frontmatter=False,
+        no_placeholders=no_placeholders,
+    )
+    paragraph_path = "blockquote[1]/li[1]/p[1]"
+    if no_placeholders:
+        expected = [
+            (
+                "See [the guide][first label] and [inline](<résumé here> (caption)).",
+                [":6"],
+                paragraph_path,
+            ),
+        ]
+    else:
+        expected = [
+            ("first\n label", [":1"], "link-ref-def[1]"),
+            ("title", [":1"], "link-ref-def[1]"),
+            ("second", [":1"], "link-ref-def[1]"),
+            ("first label", [":6"], paragraph_path),
+            ("caption", [":6"], paragraph_path),
+            ("See [the guide]{1} and [inline]{2}.", [":6"], paragraph_path),
+        ]
+    expected.extend(
+        [
+            ("Next", [":6"], "blockquote[1]/li[1]/li[1]/p[1]"),
+            ("Done", [":6"], "blockquote[1]/li[2]/p[1]"),
+        ]
+    )
+    assert [
+        (unit.source, unit.getlocations(), unit.getdocpath()) for unit in store.units
+    ] == expected
+    assert store.filesrc == source.replace(
+        "[first\n label]:\n   <résumé here> 'title'",
+        "[first\n label]: <résumé here> 'title'",
+    ).replace("\n>\n", "\n> \n")
+
+
+@pytest.mark.parametrize(
+    ("no_placeholders", "source_key", "target"),
+    [
+        (False, "Read [the guide]{1}.", "Lire [le guide]{1}."),
+        (True, "Read [the guide][Guide].", "Lire [le guide][Guide]."),
+    ],
+)
+def test_forward_reference_survives_inline_translation(
+    no_placeholders: bool, source_key: str, target: str
+) -> None:
+    source = "Read [the guide][Guide].\n\n[Guide]: <guide path> 'Title'\n"
+
+    def translate(text: str) -> str:
+        return target if text == source_key else text
+
+    store = markdown.MarkdownFile(
+        BytesIO(source.encode()),
+        callback=translate,
+        no_placeholders=no_placeholders,
+    )
+    assert source_key in [unit.source for unit in store.units]
+    assert store.filesrc == "Lire [le guide][Guide].\n\n[Guide]: <guide path> 'Title'\n"
+
+
+def test_tables_keep_pipes_and_surplus_cells_on_reparse() -> None:
+    source = r"""| Name | Example |
+| ---- | ------- |
+| x \| y | `x\|y` | Extra |
+After the table.
+"""
+    store = markdown.MarkdownFile(BytesIO(source.encode()))
+    expected = [
+        ("Name", "table[1]/r[1]/c[1]"),
+        ("Example", "table[1]/r[1]/c[2]"),
+        ("x | y", "table[1]/r[2]/c[1]"),
+        ("`x|y`", "table[1]/r[2]/c[2]"),
+        ("Extra", "table[1]/r[2]/c[3]"),
+        ("After the table.", "p[1]"),
+    ]
+    assert [(unit.source, unit.getdocpath()) for unit in store.units] == expected
+    assert r"x \| y" in store.filesrc
+    assert r"`x\|y`" in store.filesrc
+    reparsed = markdown.MarkdownFile(BytesIO(store.filesrc.encode()))
+    assert [(unit.source, unit.getdocpath()) for unit in reparsed.units] == expected
+
+
+def test_excessive_block_nesting_preserves_document_source() -> None:
+    source = "Introduction\n\n" + "> " * 25 + "Quoted text.\n\nConclusion.\n"
+    store = markdown.MarkdownFile(BytesIO(source.encode()))
+    assert store.filesrc == source
+    assert not store.units
+
+
+def test_ignored_hard_breaks_keep_their_original_markers() -> None:
+    source = "<!-- translate:off -->\nOne  \nTwo\\\nThree\n<!-- translate:on -->\n"
+    store = markdown.MarkdownFile(BytesIO(source.encode()))
+    assert store.filesrc == source
+    assert not store.units
+
+
+@pytest.mark.parametrize(
+    ("no_placeholders", "inline"),
+    [(False, "{1}the guide{2}"), (True, "<em>the guide</em>")],
+)
+def test_soft_breaks_next_to_html_are_word_wrapped(
+    no_placeholders: bool, inline: str
+) -> None:
+    store = markdown.MarkdownFile(
+        BytesIO(b"Read\n<em>the guide</em>\nagain.  \nNext line.\n"),
+        no_placeholders=no_placeholders,
+    )
+    assert [unit.source for unit in store.units] == [
+        f"Read {inline} again.\nNext line."
+    ]
+    assert store.filesrc == "Read <em>the guide</em> again.\\\nNext line.\n"
 
 
 class TestMarkdownTranslationUnitExtractionAndTranslation(TestCase):
@@ -212,10 +386,12 @@ class TestMarkdownTranslationUnitExtractionAndTranslation(TestCase):
             "## \n",
             "#\n",
             "### ###\n",
+            "## \t  #### \t\n",
         ]
         store = self.parse("".join(input))
         unit_sources = self.get_translation_unit_sources(store)
         assert unit_sources == []
+        assert self.get_translated_output(store) == "##\n#\n### ###\n## ####\n"
 
     def test_setext_heading(self) -> None:
         store = self.parse("mm potatoes\n-----------\n")
@@ -592,8 +768,8 @@ author: John Smith
         assert content == fragments[2:3]
         assert trailer == fragments[3:5]
 
-        fragments[0].important = True  # ty:ignore[unresolved-attribute]
-        fragments[4].important = True  # ty:ignore[unresolved-attribute]
+        fragments[0].important = True
+        fragments[4].important = True
         (
             leader,
             content,
@@ -1125,6 +1301,30 @@ More text
 
 class TestMarkdownFrontmatterTranslateValues(TestCase):
     """Tests for the value-only front matter mode (frontmatter_translate_values=True)."""
+
+    @staticmethod
+    def alias_frontmatter(depth: int, leaf: str = "value") -> str:
+        body = f"a0: &a0 [{leaf}]\n" + "".join(
+            f"a{index}: &a{index} [*a{index - 1}, *a{index - 1}]\n"
+            for index in range(1, depth + 1)
+        )
+        return f"---\n{body}---\n"
+
+    def test_alias_node_limit_without_units(self) -> None:
+        with pytest.raises(base.ParseError, match="10 node extraction limit"):
+            self.parse(
+                self.alias_frontmatter(6, leaf=""),
+                max_yaml_nodes=10,
+                max_yaml_units=None,
+            )
+
+    def test_alias_unit_limit(self) -> None:
+        with pytest.raises(base.ParseError, match="10 unit extraction limit"):
+            self.parse(
+                self.alias_frontmatter(6),
+                max_yaml_nodes=None,
+                max_yaml_units=10,
+            )
 
     # A realistic fixture resembling the pro6pp news front matter: literal block
     # scalars, single-quoted scalars, a block sequence and a nested mapping.

@@ -124,6 +124,8 @@ class StdoutWrapper:
 class RecursiveOptionParser(optparse.OptionParser):
     """A specialized Option Parser for recursing through directories."""
 
+    buffer_output = False
+
     def __init__(
         self,
         formats: dict,
@@ -182,7 +184,7 @@ class RecursiveOptionParser(optparse.OptionParser):
                 ".SH NAME\n",
                 "{} \\- {}\n".format(
                     self.get_prog_name(),
-                    self.description.split("\n\n")[0],  # ty:ignore[unresolved-attribute]
+                    self.description.split("\n\n")[0],  # ty:ignore[missing-union-attribute]
                 ),
                 ".SH SYNOPSIS\n",
                 ".PP\n",
@@ -192,7 +194,7 @@ class RecursiveOptionParser(optparse.OptionParser):
         usage += " ".join(self.getusageman(option) for option in self.option_list)
         usage += "\\fP"
         result.append(f"{formatprog(usage)}\n")
-        description_lines = self.description.split("\n\n")[1:]  # ty:ignore[unresolved-attribute]
+        description_lines = self.description.split("\n\n")[1:]  # ty:ignore[missing-union-attribute]
         if description_lines:
             result.extend(
                 (
@@ -211,7 +213,7 @@ class RecursiveOptionParser(optparse.OptionParser):
                 (
                     ".TP\n",
                     "{}\n".format(str(option).replace("-", "\\-")),
-                    "{}\n".format(option.help.replace("-", "\\-")),  # ty:ignore[unresolved-attribute]
+                    "{}\n".format(option.help.replace("-", "\\-")),  # ty:ignore[missing-union-attribute]
                 )
             )
         return "".join(result)
@@ -747,22 +749,25 @@ class RecursiveOptionParser(optparse.OptionParser):
     ) -> bool:
         """Process an individual file."""
         inputfile = self.openinputfile(options, fullinputpath)
-        if fulloutputpath and fulloutputpath in {fullinputpath, fulltemplatepath}:
+        overwrites_input = fulloutputpath in {fullinputpath, fulltemplatepath}
+        tempoutput = fulloutputpath and (self.buffer_output or overwrites_input)
+        if tempoutput:
             outputfile = self.opentempoutputfile(options, fulloutputpath)
-            tempoutput = True
         else:
             outputfile = self.openoutputfile(options, fulloutputpath)
-            tempoutput = False
         templatefile = self.opentemplatefile(options, fulltemplatepath)
         passthroughoptions = self.getpassthroughoptions(options)
-        result = fileprocessor(
-            inputfile, outputfile, templatefile, **passthroughoptions
-        )
-        if fullinputpath is not None:
-            inputfile.close()
+        try:
+            result = fileprocessor(
+                inputfile, outputfile, templatefile, **passthroughoptions
+            )
+        finally:
+            if fullinputpath is not None:
+                inputfile.close()
         if result:
             if tempoutput:
-                self.warning("writing to temporary output...")
+                if overwrites_input:
+                    self.warning("writing to temporary output...")
                 self.finalizetempoutputfile(options, outputfile, fulloutputpath)
             if fulloutputpath and os.path.isfile(fulloutputpath):
                 outputfile.close()

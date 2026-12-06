@@ -25,6 +25,7 @@ This class makes use of the subtitle functionality of ``aeidon``.
 from __future__ import annotations
 
 import os
+import re
 from io import StringIO
 from tempfile import NamedTemporaryFile
 
@@ -37,6 +38,12 @@ try:
     from aeidon.util import detect_format
 except ImportError as error:
     raise ImportError("\naeidon package required for Subtitle support") from error
+
+
+_SUBRIP_TIMESTAMP = r"-?\d+:\d+:\d+(?:[,.]\d+)?"
+_SUBRIP_TIMING_LINE = re.compile(
+    rf"^\s*{_SUBRIP_TIMESTAMP}\s*-+>\s*{_SUBRIP_TIMESTAMP}"
+)
 
 
 class SubtitleUnit(base.TranslationUnit):
@@ -116,16 +123,38 @@ class SubtitleFile(base.TranslationStore):
         if inputfile is not None:
             self._parsefile(inputfile)
 
+    def _cue_text(self, unit: SubtitleUnit) -> str:
+        text = unit.target or unit.source
+        if self._format not in {
+            formats.SUBRIP,  # ty:ignore[missing-attribute]
+            formats.MICRODVD,  # ty:ignore[missing-attribute]
+            formats.SSA,  # ty:ignore[missing-attribute]
+            formats.ASS,  # ty:ignore[missing-attribute]
+        }:
+            return text
+
+        # aeidon's single-line writers escape LF, and its readers also split at CR.
+        text = str(text).replace("\r\n", "\n").replace("\r", "\n")
+        if self._format != formats.SUBRIP:  # ty:ignore[missing-attribute]
+            return text
+
+        # Blank lines end a SubRip cue. Readers can recognize a timing line
+        # as the start of a new cue even without a preceding blank line.
+        lines = [line for line in text.split("\n") if line.strip()]
+        if any(_SUBRIP_TIMING_LINE.match(line) for line in lines):
+            raise ValueError(f"SubRip cue {unit.getid()} contains a timing line")
+        return "\n".join(lines)
+
     def serialize(self, out) -> None:
         subtitles = []
         for unit in sorted(self.units, key=lambda unit: unit._start):
             subtitle = Subtitle()
-            subtitle.main_text = unit.target or unit.source
+            subtitle.main_text = self._cue_text(unit)
             subtitle.start = unit._start
             subtitle.end = unit._end
             # Restore SSA/ASS metadata only for SSA and ASS formats
             if (
-                self._format in {formats.SSA, formats.ASS}  # ty:ignore[unresolved-attribute]
+                self._format in {formats.SSA, formats.ASS}  # ty:ignore[missing-attribute]
                 and hasattr(subtitle, "ssa")
                 and subtitle.ssa
             ):
@@ -147,8 +176,16 @@ class SubtitleFile(base.TranslationStore):
         # Using transient output might be dropped if/when we have more control
         # over the open mode of out files.
         output = StringIO()
-        self._subtitlefile.write_to_file(subtitles, documents.MAIN, output)  # ty:ignore[unresolved-attribute]
-        out.write(output.getvalue().encode(self._subtitlefile.encoding))  # ty:ignore[unresolved-attribute]
+        self._subtitlefile.write_to_file(subtitles, documents.MAIN, output)  # ty:ignore[missing-attribute, missing-union-attribute]
+        out.write(output.getvalue().encode(self._subtitlefile.encoding))  # ty:ignore[missing-union-attribute]
+
+    def savefile(self, storefile) -> None:
+        # Render before opening a destination path so invalid text cannot erase it.
+        content = bytes(self)
+        self._write_savefile(storefile, lambda out: out.write(content))
+
+    def save(self) -> None:
+        self.savefile(self._get_save_filename())
 
     def _set_default_ssa_metadata(self, unit: SubtitleUnit) -> None:
         """Set default SSA metadata for a unit (helper for SSA/ASS subclasses)."""
@@ -174,7 +211,7 @@ class SubtitleFile(base.TranslationStore):
             newunit._duration = subtitle.duration_seconds
             # Preserve SSA/ASS metadata only for SSA and ASS formats
             if (
-                self._format in {formats.SSA, formats.ASS}  # ty:ignore[unresolved-attribute]
+                self._format in {formats.SSA, formats.ASS}  # ty:ignore[missing-attribute]
                 and hasattr(subtitle, "ssa")
                 and subtitle.ssa
             ):
@@ -216,7 +253,7 @@ class SubtitleFile(base.TranslationStore):
         newstore._parsefile(storefile)
         return newstore
 
-    def parse(self, input) -> None:  # ty:ignore[invalid-method-override]
+    def parse(self, input) -> None:  # ty:ignore[lost-keyword-for-regular-parameter]
         if isinstance(input, bytes):
             # Gaupol does not allow parsing from strings
             original_filename = self.filename
@@ -257,9 +294,9 @@ class SubRipFile(SubtitleFile):
         super().__init__(*args, **kwargs)
         if self._subtitlefile is None:
             self._subtitlefile = SubRip(self.filename or "", self.encoding)
-            self._format = formats.SUBRIP  # ty:ignore[unresolved-attribute]
+            self._format = formats.SUBRIP  # ty:ignore[missing-attribute]
         if self._subtitlefile.newline is None:
-            self._subtitlefile.newline = newlines.UNIX  # ty:ignore[unresolved-attribute]
+            self._subtitlefile.newline = newlines.UNIX  # ty:ignore[missing-attribute]
 
 
 class MicroDVDFile(SubtitleFile):
@@ -273,9 +310,9 @@ class MicroDVDFile(SubtitleFile):
         super().__init__(*args, **kwargs)
         if self._subtitlefile is None:
             self._subtitlefile = MicroDVD(self.filename or "", self.encoding)
-            self._format = formats.MICRODVD  # ty:ignore[unresolved-attribute]
+            self._format = formats.MICRODVD  # ty:ignore[missing-attribute]
         if self._subtitlefile.newline is None:
-            self._subtitlefile.newline = newlines.UNIX  # ty:ignore[unresolved-attribute]
+            self._subtitlefile.newline = newlines.UNIX  # ty:ignore[missing-attribute]
 
 
 class AdvSubStationAlphaFile(SubtitleFile):
@@ -288,9 +325,9 @@ class AdvSubStationAlphaFile(SubtitleFile):
         super().__init__(*args, **kwargs)
         if self._subtitlefile is None:
             self._subtitlefile = AdvSubStationAlpha(self.filename or "", self.encoding)
-            self._format = formats.ASS  # ty:ignore[unresolved-attribute]
+            self._format = formats.ASS  # ty:ignore[missing-attribute]
         if self._subtitlefile.newline is None:
-            self._subtitlefile.newline = newlines.UNIX  # ty:ignore[unresolved-attribute]
+            self._subtitlefile.newline = newlines.UNIX  # ty:ignore[missing-attribute]
 
     def addsourceunit(self, source: str) -> base.TranslationUnit:
         """Add a unit with default SSA metadata."""
@@ -310,9 +347,9 @@ class SubStationAlphaFile(SubtitleFile):
         super().__init__(*args, **kwargs)
         if self._subtitlefile is None:
             self._subtitlefile = SubStationAlpha(self.filename or "", self.encoding)
-            self._format = formats.SSA  # ty:ignore[unresolved-attribute]
+            self._format = formats.SSA  # ty:ignore[missing-attribute]
         if self._subtitlefile.newline is None:
-            self._subtitlefile.newline = newlines.UNIX  # ty:ignore[unresolved-attribute]
+            self._subtitlefile.newline = newlines.UNIX  # ty:ignore[missing-attribute]
 
     def addsourceunit(self, source: str) -> base.TranslationUnit:
         """Add a unit with default SSA metadata."""
