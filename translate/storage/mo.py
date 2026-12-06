@@ -133,7 +133,7 @@ class mofile(poheader.poheader, base.TranslationStore):
         super().__init__(**kwargs)
         self.filename = ""
         if inputfile is not None:
-            self.parsestring(inputfile)
+            self.parse(inputfile)
 
     def serialize(self, out) -> None:
         """Output a string representation of the MO data file."""
