@@ -513,17 +513,9 @@ class RecursiveOptionParser(optparse.OptionParser):
             outputformat, fileprocessor = self.outputoptions[None, "*"]
         else:
             if inputext is None:
-                # Standard input has no file name to guess the format from.
-                # When all registered input formats resolve to the same
-                # processor for the given template, the format is unambiguous.
-                matches = {
-                    self.outputoptions[fmt, templateext]
-                    for fmt in self.inputformats
-                    if fmt not in {None, "*"}
-                    and (fmt, templateext) in self.outputoptions
-                }
-                if len(matches) == 1:
-                    return next(iter(matches))
+                formats = [fmt for fmt in self.inputformats if fmt not in {None, "*"}]
+                if len(formats) == 1 and (formats[0], templateext) in self.outputoptions:
+                    return self.outputoptions[formats[0], templateext]
             if self.usetemplates:
                 if inputext is None:
                     raise ValueError(

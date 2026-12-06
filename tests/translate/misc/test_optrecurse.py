@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from translate.misc import optrecurse
+from translate.tools import pocompile
 
 
 def _noop_processor(inputfile, outputfile, templatefile):
@@ -313,14 +314,22 @@ class TestGetOutputOptions:
         assert fmt == "po"
         assert proc is _noop_processor
 
-    def test_stdin_shared_processor_formats(self) -> None:
-        """Standard input resolves when all input formats share a processor."""
+    def test_stdin_rejects_distinct_formats_with_a_shared_processor(self) -> None:
         parser = optrecurse.RecursiveOptionParser(
-            {"yml": ("po", _noop_processor), "yaml": ("po", _noop_processor)}
+            {"po": ("mo", _noop_processor), "xlf": ("mo", _noop_processor)}
         )
-        fmt, proc = parser.getoutputoptions(None, None, None)
-        assert fmt == "po"
-        assert proc is _noop_processor
+        with pytest.raises(ValueError, match="no file extension"):
+            parser.getoutputoptions(None, None, None)
+
+    def test_pocompile_ambiguous_stdin_preserves_existing_output(
+        self, monkeypatch, tmp_path
+    ) -> None:
+        output = tmp_path / "messages.mo"
+        output.write_bytes(b"existing catalog")
+        monkeypatch.setattr(sys, "argv", ["pocompile", "-i", "-", "-o", str(output)])
+        monkeypatch.setattr(sys, "stdin", BytesIO(b'msgid "hello"\nmsgstr "world"\n'))
+        pocompile.main()
+        assert output.read_bytes() == b"existing catalog"
 
     def test_stdin_explicit_none_wins(self) -> None:
         """An explicit stdin registration takes precedence over inference."""

@@ -128,6 +128,7 @@ def run_converter(
 
 
 formats = {
+    None: ("po", run_converter),
     "yml": ("po", run_converter),
     ("yml", "yml"): ("po", run_converter),
     "yaml": ("po", run_converter),
