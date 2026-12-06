@@ -104,6 +104,17 @@ def test_doublequoting() -> None:
     )
 
 
+def test_hebrew_doublequoting() -> None:
+    """Test Hebrew opening and closing double quote characters."""
+    checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="he"))
+
+    assert passes(checker.doublequoting, 'Do "this"', "עשה „זה”")
+    assert passes(checker.doublequoting, 'Do "this"', "עשה „זה“")
+    assert passes(checker.doublequoting, 'Do “this”', "עשה „זה”")
+    assert fails(checker.doublequoting, 'Do "this"', "עשה „זה")
+    assert fails(checker.doublequoting, 'Do "this"', "עשה „זה” ”")
+
+
 def test_vietnamese_singlequoting() -> None:
     vichecker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="vi"))
     assert passes(vichecker.singlequoting, "Save 'File'", "Lưu « Tập tin »")
