@@ -516,7 +516,10 @@ class RecursiveOptionParser(optparse.OptionParser):
         else:
             if inputext is None:
                 formats = [fmt for fmt in self.inputformats if fmt not in {None, "*"}]
-                if len(formats) == 1 and (formats[0], templateext) in self.outputoptions:
+                if (
+                    len(formats) == 1
+                    and (formats[0], templateext) in self.outputoptions
+                ):
                     return self.outputoptions[formats[0], templateext]
             if self.usetemplates:
                 if inputext is None:
