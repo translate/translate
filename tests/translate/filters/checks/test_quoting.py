@@ -110,7 +110,7 @@ def test_hebrew_doublequoting() -> None:
 
     assert passes(checker.doublequoting, 'Do "this"', "עשה „זה”")
     assert passes(checker.doublequoting, 'Do "this"', "עשה „זה“")
-    assert passes(checker.doublequoting, 'Do “this”', "עשה „זה”")
+    assert passes(checker.doublequoting, "Do “this”", "עשה „זה”")
     assert fails(checker.doublequoting, 'Do "this"', "עשה „זה")
     assert fails(checker.doublequoting, 'Do "this"', "עשה „זה” ”")
 
