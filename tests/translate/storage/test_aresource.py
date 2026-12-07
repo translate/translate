@@ -397,6 +397,17 @@ class TestAndroidResourceUnit(test_monolingual.TestMonolingualUnit):
         xml = '<string name="teststring">    test</string>\n'
         self.__check_parse(string, xml)
 
+    def test_parse_non_breaking_spaces(self) -> None:
+        # Android collapses and trims only ASCII whitespace
+        string = "\u00a0a\u00a0\u00a0b\u202f:\u00a0"
+        xml = f'<string name="teststring">{string}</string>\n'
+        self.__check_parse(string, xml)
+
+    def test_parse_html_non_breaking_spaces(self) -> None:
+        string = "\u00a0<b>a</b>\u00a0"
+        xml = f'<string name="teststring">{string}</string>\n'
+        self.__check_parse(string, xml)
+
     def test_parse_trailing_newline(self) -> None:
         string = "test"
         xml = '<string name="teststring">test\n</string>\n'

@@ -144,6 +144,7 @@ class XMLTextParser:
 
     EMIT_DEPTH = 1
     FOREIGN_DTD = True
+    STRIP_CHARS: str | None = None
 
     def __init__(self, text: str) -> None:
         self.text = text.encode("utf-8")
@@ -172,7 +173,7 @@ class XMLTextParser:
     def cleanup_text(self, text: str) -> str:
         """Remove leading whitespace from the first transformed section."""
         if not self.output:
-            return text.lstrip()
+            return text.lstrip(self.STRIP_CHARS)
         return text
 
     def emit(self) -> None:
@@ -230,7 +231,7 @@ class XMLTextParser:
         if self.depth >= self.EMIT_DEPTH:
             self.emit()
         if self.do_cleanup and self.output:
-            self.output[-1] = self.output[-1].rstrip()
+            self.output[-1] = self.output[-1].rstrip(self.STRIP_CHARS)
         return "".join(self.output)
 
 
