@@ -42,7 +42,9 @@ MULTIWHITESPACE = re.compile(r"[ \n\t]{2}(?!\\n)")
 QUOTED_STRING = re.compile(r'((?<!\\)"(?:\\"|[^"])*(?<!\\)")')
 UNICODE_ESCAPE = re.compile(r"\\u([a-fA-F0-9]{4})")
 CHAR_ESCAPE = re.compile(r"\\(.)")
-WHITESPACE_RE = re.compile(r"\s+")
+# Android (aapt2) collapses and trims only ASCII whitespace, never U+00A0 and the like
+ASCII_WHITESPACE = " \t\n\r\f\v"
+WHITESPACE_RE = re.compile(r"\s+", re.ASCII)
 XML_NAME = r"[A-Za-z_][A-Za-z0-9_.:-]*"
 XML_ATTRIBUTE = rf'\s+{XML_NAME}\s*=\s*(?:"[^"]*"|\'[^\']*\')'
 XML_ATTRIBUTE_CAPTURE = re.compile(rf"({XML_NAME})\s*=\s*(\"[^\"]*\"|'[^']*')")
@@ -60,6 +62,8 @@ class DecodingXMLParser(XMLTextParser):
     - CDATA elements are output as is
     - process_string() is called on all other textual content
     """
+
+    STRIP_CHARS = ASCII_WHITESPACE
 
     def __init__(self, text: str, *, escape_all: bool = True) -> None:
         self.inside_quoted = False
@@ -547,9 +551,9 @@ class AndroidResourceUnit(base.TranslationUnit):
                     return ""
                 text, cleanup_start, cleanup_end = parser.process_string(xmltarget.text)
                 if cleanup_start:
-                    text = text.lstrip()
+                    text = text.lstrip(ASCII_WHITESPACE)
                 if cleanup_end:
-                    text = text.rstrip()
+                    text = text.rstrip(ASCII_WHITESPACE)
                 return text
             if self._has_only_cdata_sections(raw_xml):
                 text = xmltarget.text or ""
@@ -558,9 +562,9 @@ class AndroidResourceUnit(base.TranslationUnit):
                     return CHAR_ESCAPE.sub(parser.decode_escapes, unescaped)
                 text, cleanup_start, cleanup_end = parser.process_string(text)
                 if cleanup_start:
-                    text = text.lstrip()
+                    text = text.lstrip(ASCII_WHITESPACE)
                 if cleanup_end:
-                    text = text.rstrip()
+                    text = text.rstrip(ASCII_WHITESPACE)
                 return text
 
         return parser.parse()
