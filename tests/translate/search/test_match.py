@@ -1,5 +1,6 @@
 from translate.search import match
 from translate.storage import csvl10n
+from translate.storage.placeables import terminology
 
 
 class TestMatch:
@@ -146,7 +147,9 @@ class TestMatch:
         """A match whose original span is shorter must not cover the term after it."""
         csvfile = self.buildcsv(["İŞİN", "ABC"], ["İŞİN-t", "ABC-t"])
         matcher = match.terminologymatcher(csvfile)
-        matched = {m.source: matcher.match_info[m.source] for m in matcher.matches("İŞİN ABC")}
+        matched = {
+            m.source: matcher.match_info[m.source] for m in matcher.matches("İŞİN ABC")
+        }
         assert matched == {
             "i̇şi̇n": {"pos": 0, "newtermlen": 4},
             "abc": {"pos": 5, "newtermlen": 3},
@@ -154,8 +157,6 @@ class TestMatch:
 
     def test_each_term_in_a_mixed_string_stays_placeable(self) -> None:
         """The term after an expanded match must still be offered for translation."""
-        from translate.storage.placeables import terminology
-
         csvfile = self.buildcsv(["İŞİN", "ABC"], ["İŞİN-t", "ABC-t"])
         matcher = match.terminologymatcher(csvfile)
         previous = terminology.TerminologyPlaceable.matchers
@@ -184,8 +185,6 @@ class TestMatch:
         A match admitted by the lowercased cutoff must cover the original span,
         not swallow following punctuation.
         """
-        from translate.storage.placeables import terminology
-
         csvfile = self.buildcsv(["İŞİN"], ["İŞİN-t"])
         matcher = match.terminologymatcher(csvfile)
         previous = terminology.TerminologyPlaceable.matchers
