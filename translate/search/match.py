@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import heapq
 import re
+from bisect import bisect_left, bisect_right
 from operator import itemgetter
 
 from translate.misc.multistring import multistring
@@ -58,6 +59,7 @@ def _lowercase_with_offsets(original: str) -> tuple[str, list[int]]:
 def _original_span(offsets: list[int], pos: int, length: int) -> tuple[int, int]:
     """Map a span in the lowered text back to ``(start, end)`` in the original."""
     return offsets[pos], offsets[pos + length]
+
 
 def _sort_matches(matches, match_info) -> None:
     """
