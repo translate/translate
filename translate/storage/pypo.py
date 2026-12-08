@@ -203,10 +203,12 @@ def unescapehandler(match: re.Match) -> str:
 
 
 def unescape(line: str) -> str:
-    """
+    r"""
     Unescape the given line.
 
-    Quotes on either side should already have been removed.
+    Quotes on either side should already have been removed. Numeric escapes
+    (``\ooo`` and ``\xhh``) are only read for the values 1 to 127, other values
+    keep their digits without the backslash.
     """
     return po_unescape_re.sub(unescapehandler, line)
 
