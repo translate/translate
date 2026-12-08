@@ -142,6 +142,34 @@ class TestMatch:
         matches = matcher.matches("İşbankası")
         assert [unit.target for unit in matches] == ["İş Bankası"]
 
+    def test_an_expanded_match_does_not_hide_the_next_term(self) -> None:
+        """A match whose original span is shorter must not cover the term after it."""
+        csvfile = self.buildcsv(["İŞİN", "ABC"], ["İŞİN-t", "ABC-t"])
+        matcher = match.terminologymatcher(csvfile)
+        matched = {m.source: matcher.match_info[m.source] for m in matcher.matches("İŞİN ABC")}
+        assert matched == {
+            "i̇şi̇n": {"pos": 0, "newtermlen": 4},
+            "abc": {"pos": 5, "newtermlen": 3},
+        }
+
+    def test_each_term_in_a_mixed_string_stays_placeable(self) -> None:
+        """The term after an expanded match must still be offered for translation."""
+        from translate.storage.placeables import terminology
+
+        csvfile = self.buildcsv(["İŞİN", "ABC"], ["İŞİN-t", "ABC-t"])
+        matcher = match.terminologymatcher(csvfile)
+        previous = terminology.TerminologyPlaceable.matchers
+        try:
+            terminology.TerminologyPlaceable.matchers = [matcher]
+            parts = terminology.TerminologyPlaceable.parse("İŞİN ABC")
+        finally:
+            terminology.TerminologyPlaceable.matchers = previous
+        assert [(type(part).__name__, str(part)) for part in parts] == [
+            ("TerminologyPlaceable", "İŞİN"),
+            ("StringElem", " "),
+            ("TerminologyPlaceable", "ABC"),
+        ]
+
     def test_short_query_that_expands_on_lowercasing_is_still_matched(self) -> None:
         """
         The minimum-length guard must run on the lowercased query: "İŞ" is two
