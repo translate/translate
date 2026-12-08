@@ -23,10 +23,9 @@ units.
 
 from __future__ import annotations
 
-from bisect import bisect_left, bisect_right
-
 import heapq
 import re
+from bisect import bisect_left, bisect_right
 from operator import itemgetter
 
 from translate.misc.multistring import multistring
@@ -39,8 +38,11 @@ def sourcelen(unit):
     return len(unit.source)
 
 
-def _original_span(original: str, lowered: str, pos: int, length: int) -> tuple[int, int]:
-    """Map a span in ``original.lower()`` back to offsets in ``original``.
+def _original_span(
+    original: str, lowered: str, pos: int, length: int
+) -> tuple[int, int]:
+    """
+    Map a span in ``original.lower()`` back to offsets in ``original``.
 
     Lowercasing can change the number of code points ("İ" becomes two), so a
     match found in the lowered text can cover a different number of characters
@@ -57,6 +59,7 @@ def _original_span(original: str, lowered: str, pos: int, length: int) -> tuple[
     start = min(max(start, 0), len(original))
     end = min(max(end, start), len(original))
     return start, end
+
 
 def _sort_matches(matches, match_info) -> None:
     """
