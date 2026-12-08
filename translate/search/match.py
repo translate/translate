@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import heapq
 import re
-from bisect import bisect_left, bisect_right
 from operator import itemgetter
 
 from translate.misc.multistring import multistring
@@ -39,7 +38,8 @@ def sourcelen(unit):
 
 
 def _lowercase_with_offsets(original: str) -> tuple[str, list[int]]:
-    """Lowercase ``original`` and remember where each lowered character came from.
+    """
+    Lowercase ``original`` and remember where each lowered character came from.
 
     Lowercasing can change the number of code points ("İ" becomes two), so a
     match found in the lowered text can cover a different number of characters

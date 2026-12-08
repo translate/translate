@@ -146,7 +146,9 @@ class TestMatch:
         """A match whose original span is shorter must not cover the term after it."""
         csvfile = self.buildcsv(["İŞİN", "ABC"], ["İŞİN-t", "ABC-t"])
         matcher = match.terminologymatcher(csvfile)
-        matched = {m.source: matcher.match_info[m.source] for m in matcher.matches("İŞİN ABC")}
+        matched = {
+            m.source: matcher.match_info[m.source] for m in matcher.matches("İŞİN ABC")
+        }
         assert matched == {
             "i̇şi̇n": {"pos": 0, "newtermlen": 4},
             "abc": {"pos": 5, "newtermlen": 3},
