@@ -165,6 +165,7 @@ class TestMatch:
             parts = terminology.TerminologyPlaceable.parse("İŞİN ABC")
         finally:
             terminology.TerminologyPlaceable.matchers = previous
+        assert isinstance(parts, list)
         assert [(type(part).__name__, str(part)) for part in parts] == [
             ("TerminologyPlaceable", "İŞİN"),
             ("StringElem", " "),
@@ -193,6 +194,7 @@ class TestMatch:
             parts = terminology.TerminologyPlaceable.parse("İŞİN!")
         finally:
             terminology.TerminologyPlaceable.matchers = previous
+        assert isinstance(parts, list)
         assert [(type(part).__name__, str(part)) for part in parts] == [
             ("TerminologyPlaceable", "İŞİN"),
             ("StringElem", "!"),
