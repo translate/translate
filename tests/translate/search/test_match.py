@@ -142,6 +142,35 @@ class TestMatch:
         matches = matcher.matches("İşbankası")
         assert [unit.target for unit in matches] == ["İş Bankası"]
 
+    def test_short_query_that_expands_on_lowercasing_is_still_matched(self) -> None:
+        """
+        The minimum-length guard must run on the lowercased query: "İŞ" is two
+        code points, three once lowercased, and the guard is three.
+        """
+        csvfile = self.buildcsv(["i̇ş"], ["target"])
+        matcher = match.terminologymatcher(csvfile)
+        assert self.candidatestrings(matcher.matches("İŞ")) == ["i̇ş"]
+
+    def test_expanded_lowercase_match_maps_back_to_the_original_span(self) -> None:
+        """
+        A match admitted by the lowercased cutoff must cover the original span,
+        not swallow following punctuation.
+        """
+        from translate.storage.placeables import terminology
+
+        csvfile = self.buildcsv(["İŞİN"], ["İŞİN-t"])
+        matcher = match.terminologymatcher(csvfile)
+        previous = terminology.TerminologyPlaceable.matchers
+        try:
+            terminology.TerminologyPlaceable.matchers = [matcher]
+            parts = terminology.TerminologyPlaceable.parse("İŞİN!")
+        finally:
+            terminology.TerminologyPlaceable.matchers = previous
+        assert [(type(part).__name__, str(part)) for part in parts] == [
+            ("TerminologyPlaceable", "İŞİN"),
+            ("StringElem", "!"),
+        ]
+
     def test_altered_forms_keep_candidates_sorted(self) -> None:
         """
         Altered forms of long terms must not hide short terms (#3017).

@@ -23,6 +23,8 @@ units.
 
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
+
 import heapq
 import re
 from operator import itemgetter
@@ -36,6 +38,25 @@ def sourcelen(unit):
     """Returns the length of the source string."""
     return len(unit.source)
 
+
+def _original_span(original: str, lowered: str, pos: int, length: int) -> tuple[int, int]:
+    """Map a span in ``original.lower()`` back to offsets in ``original``.
+
+    Lowercasing can change the number of code points ("İ" becomes two), so a
+    match found in the lowered text can cover a different number of characters
+    in the original. Consumers slice the original string, so both the start and
+    the length have to be mapped back.
+    """
+    if len(lowered) == len(original):
+        return pos, pos + length
+    starts = [0] * (len(original) + 1)
+    for index, char in enumerate(original):
+        starts[index + 1] = starts[index] + len(char.lower())
+    start = bisect_right(starts, pos) - 1
+    end = bisect_left(starts, pos + length)
+    start = min(max(start, 0), len(original))
+    end = min(max(end, start), len(original))
+    return start, end
 
 def _sort_matches(matches, match_info) -> None:
     """
@@ -334,12 +355,13 @@ class terminologymatcher(matcher):
         Normal matching after converting text to lower case. Then replace
         with the original unit to retain comments, etc.
         """
+        original = text
+        text = text.lower()
+        # Measure the query after lowercasing: it can add code points ("İ" becomes two),
+        # and both the minimum-length guard and the candidate cutoff refer to the text searched
         if len(text) < self.getstartlength(0, ""):  # parameters unused
             # impossible to return anything
             return []
-        text = text.lower()
-        # lowercasing can add code points ("İ" becomes two), and the candidate cutoff
-        # must measure the text that is actually searched, not the original
         text_l = len(text)
         comparer = self.comparer
         comparer.match_info = {}
@@ -367,7 +389,15 @@ class terminologymatcher(matcher):
             if (source, cand.target) in known:
                 continue
             if comparer.similarity(text, source, self.MIN_SIMILARITY):
-                match_info[source] = {"pos": comparer.match_info[source]["pos"]}
+                info = comparer.match_info[source]
+                # a match admitted by the wider cutoff may cover a different span in the original
+                start, end = _original_span(original, text, info["pos"], len(source))
+                if (start, end) != (info["pos"], info["pos"] + len(source)):
+                    info["pos"] = start
+                    info["newtermlen"] = end - start
+                match_info[source] = {"pos": info["pos"]}
+                if "newtermlen" in info:
+                    match_info[source]["newtermlen"] = info["newtermlen"]
                 matches.append(cand)
                 known.add((source, cand.target))
 
