@@ -132,6 +132,16 @@ class TestMatch:
         candidates = self.candidatestrings(matcher.matches("You can pre order"))
         assert candidates == ["pre order"]
 
+    def test_lowercase_expansion_keeps_the_length_cutoff_correct(self) -> None:
+        """
+        Lowercasing can add code points ("İ" lowercases to two), so the cutoff the
+        binary search uses must be the lowercased length (#6810).
+        """
+        csvfile = self.buildcsv(["İş Bankası", "tab", "web", "app"])
+        matcher = match.terminologymatcher(csvfile)
+        matches = matcher.matches("İşbankası")
+        assert [unit.target for unit in matches] == ["İş Bankası"]
+
     def test_altered_forms_keep_candidates_sorted(self) -> None:
         """
         Altered forms of long terms must not hide short terms (#3017).

@@ -334,11 +334,13 @@ class terminologymatcher(matcher):
         Normal matching after converting text to lower case. Then replace
         with the original unit to retain comments, etc.
         """
-        text_l = len(text)
-        if text_l < self.getstartlength(0, ""):  # parameters unused
+        if len(text) < self.getstartlength(0, ""):  # parameters unused
             # impossible to return anything
             return []
         text = text.lower()
+        # lowercasing can add code points ("İ" becomes two), and the candidate cutoff
+        # must measure the text that is actually searched, not the original
+        text_l = len(text)
         comparer = self.comparer
         comparer.match_info = {}
         match_info = {}
