@@ -34,6 +34,14 @@ class TestHelpers:
         assert pypo.unescape(r"a\ab\bc\fd\ve") == "a\ab\bc\fd\ve"
         assert pypo.unescape(r"\\a\\b\\f\\v") == r"\a\b\f\v"
 
+    def test_unescape_octal_and_hex(self) -> None:
+        r"""GNU gettext reads \ooo (up to 3 digits) and \xhh escapes."""
+        assert pypo.unescape(r"\033[1mBold\033[0m") == "\x1b[1mBold\x1b[0m"
+        assert pypo.unescape(r"\x1b[1m\x41\x4a") == "\x1b[1mAJ"
+        assert pypo.unescape(r"\101\60x\1x\1234") == "A0x\x01xS4"
+        assert pypo.unescape(r"\x0041\x7F\x141") == "A\x7fA"
+        assert pypo.unescape(r"\\033\\x41") == r"\033\x41"
+
     def test_quoteforpo_control_characters(self) -> None:
         """Control characters are written as escapes, like msgcat does."""
         assert pypo.quoteforpo("a\ab\bc\fd\ve") == [r'"a\ab\bc\fd\ve"']
@@ -371,6 +379,15 @@ class TestPYPOFile(test_po.TestPOFile):
             'msgid "a\\ab\\bc\\fd\\ve"\nmsgstr "x\\ay\\bz\\fw\\vv"\n'
         )
         assert self.poparse(bytes(pofile)).units[0].target == "x\ay\bz\fw\vv"
+
+    def test_octal_and_hex_escapes(self) -> None:
+        r"""Octal and hex escapes are read like GNU gettext reads them."""
+        posource = b'msgid "\\033[1mBold\\033[0m"\nmsgstr "\\x1b[1mFett\\x1b[0m"\n'
+        pofile = self.poparse(posource)
+        unit = pofile.units[0]
+        assert unit.source == "\x1b[1mBold\x1b[0m"
+        assert unit.target == "\x1b[1mFett\x1b[0m"
+        assert bytes(pofile) == posource
 
     def test_combine_msgidcomments(self) -> None:
         """Checks that we don't get duplicate msgid comments."""

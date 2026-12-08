@@ -62,7 +62,9 @@ po_unescape_map = {
     r"\f": "\f",
     r"\v": "\v",
 }
-po_unescape_re = re.compile(r"\\.")
+# GNU gettext also reads \ooo (one to three octal digits) and \xhh (any number
+# of hex digits) escapes, as in C.
+po_unescape_re = re.compile(r"\\(?:(?P<octal>[0-7]{1,3})|x(?P<hex>[0-9A-Fa-f]+)|.)")
 po_escape_map = {value: key for (key, value) in po_unescape_map.items()}
 po_escape_re = re.compile("|".join(re.escape(key) for key in po_escape_map))
 
@@ -187,7 +189,17 @@ def unescapehandler(match: re.Match) -> str:
     try:
         return po_unescape_map[value]
     except KeyError:
-        return value[1]
+        pass
+    octal, hexadecimal = match.group("octal", "hex")
+    if octal or hexadecimal:
+        # Numeric escapes give a byte (the low 8 bits, like msgfmt) in the
+        # file encoding; only ASCII values map to the same character in every
+        # encoding. NUL ends the string in msgfmt, so it is left as is.
+        code = int(octal, 8) if octal else int(hexadecimal, 16)
+        code &= 0xFF
+        if 0 < code < 0x80:
+            return chr(code)
+    return value[1:]
 
 
 def unescape(line: str) -> str:
