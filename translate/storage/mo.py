@@ -49,6 +49,7 @@ from translate.misc.multistring import multistring
 from translate.storage import base, poheader
 
 MO_MAGIC_NUMBER = 0x950412DE
+_MAX_REFERENCED_BYTES_RATIO = 2
 POT_HEADER = re.compile(r"^POT-Creation-Date:.*(\n|$)", re.IGNORECASE | re.MULTILINE)
 
 
@@ -259,6 +260,38 @@ class mofile(poheader.poheader, base.TranslationStore):
             offsethash,
         )
 
+    @staticmethod
+    def _check_descriptors(
+        content: bytes,
+        descriptor: struct.Struct,
+        count: int,
+        source_table: int,
+        target_table: int,
+    ) -> None:
+        size = len(content)
+        table_size = count * descriptor.size
+        if count < 0 or any(
+            offset < 0 or offset + table_size > size
+            for offset in (source_table, target_table)
+        ):
+            raise base.ParseError("MO string descriptor table is out of bounds")
+
+        remaining_units = base.get_parsed_unit_limit()
+        if remaining_units is not None and count > remaining_units:
+            raise base.ParseError("translation file exceeds the unit extraction limit")
+
+        # A descriptor may legitimately share bytes with another string.
+        # Bound the total decoding work without requiring disjoint strings.
+        remaining_bytes = _MAX_REFERENCED_BYTES_RATIO * size
+        for table in (source_table, target_table):
+            for position in range(table, table + table_size, descriptor.size):
+                length, offset = descriptor.unpack_from(content, position)
+                if length < 0 or offset < 0 or offset + length > size:
+                    raise base.ParseError("MO string is out of bounds")
+                remaining_bytes -= length
+                if remaining_bytes < 0:
+                    raise base.ParseError("MO strings exceed the decoded byte limit")
+
     def parse(self, input) -> None:  # ty:ignore[lost-keyword-for-regular-parameter]
         """Parses the given file or file source string."""
         if hasattr(input, "name"):
@@ -272,6 +305,10 @@ class mofile(poheader.poheader, base.TranslationStore):
             content = mosrc
         else:
             content = input
+        try:
+            header = self.parse_header(content)
+        except struct.error as error:
+            raise base.ParseError("MO header is truncated") from error
         (
             endian,
             version_maj,
@@ -281,19 +318,19 @@ class mofile(poheader.poheader, base.TranslationStore):
             startvalue,
             _sizehash,
             _offsethash,
-        ) = self.parse_header(content)
+        ) = header
         if version_maj >= 1:
             raise base.ParseError(
                 f"Unable to process version {version_maj}.{version_min} MO files"
             )
+        descriptor = struct.Struct(f"{endian}ii")
+        self._check_descriptors(content, descriptor, lenkeys, startkey, startvalue)
         for i in range(lenkeys):
-            nextkey = startkey + (i * 2 * 4)
-            nextvalue = startvalue + (i * 2 * 4)
-            klength, koffset = struct.unpack(
-                f"{endian}ii", content[nextkey : nextkey + (2 * 4)]
+            klength, koffset = descriptor.unpack_from(
+                content, startkey + i * descriptor.size
             )
-            vlength, voffset = struct.unpack(
-                f"{endian}ii", content[nextvalue : nextvalue + (2 * 4)]
+            vlength, voffset = descriptor.unpack_from(
+                content, startvalue + i * descriptor.size
             )
             source = content[koffset : koffset + klength]
             context = None

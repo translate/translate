@@ -19,6 +19,10 @@ The toolkit can create .mo files from PO or XLIFF files, handling plurals and
 msgctxt.  It can also read .mo files, allowing counting, etc and also allowing
 the .mo files to act as a translation memory.
 
+The reader validates the string tables before decoding. It accepts shared
+strings up to a combined referenced length of twice the file size. The
+limit counts each reference.
+
 .. versionchanged:: 1.2
    The hash table is also generated (the Gettext .mo files works fine without
    it). Due to slight differences in the construction of the hashing, the
