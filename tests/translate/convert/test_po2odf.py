@@ -1,7 +1,10 @@
 import os
 from zipfile import ZipFile
 
+import pytest
+
 from translate.convert import odf2po, po2odf
+from translate.misc.xml_helpers import parse_xml
 from translate.storage import po
 
 from . import test_convert
@@ -59,7 +62,18 @@ msgstr "Třetí"
         # Check that the output file was created
         assert os.path.exists(self.get_testfilename("multi.odt"))
 
-    def test_odf2po_roundtrip_with_inline_placeable(self) -> None:
+    @pytest.mark.parametrize(
+        ("target", "expected"),
+        [
+            (
+                'Vyzkoušejte <g id="0">weblate.org & partneři</g>!',
+                ("Vyzkoušejte ", "weblate.org & partneři", "!"),
+            ),
+            ('<g id="0"> </g>', ("Try Weblate at ", "weblate.org", "!")),
+            ('<g id="0"/>', (None, None, None)),
+        ],
+    )
+    def test_odf2po_roundtrip_with_inline_placeable(self, target, expected) -> None:
         template = os.path.join(os.path.dirname(__file__), "test.odt")
         po_path = self.get_testfilename("roundtrip.po")
         odf2po.main([template, po_path, "--progress=none"])
@@ -70,7 +84,8 @@ msgstr "Třetí"
         )
         unit.sourcecomments.reverse()
         assert unit.getlocations()[0] == "content.xml"
-        unit.target = 'Vyzkoušejte <g id="0">weblate.org</g>!'
+        unit.source = unit.source.replace("Try Weblate", "Old headline")
+        unit.target = target
         store.save()
 
         self.run_command(
@@ -80,4 +95,13 @@ msgstr "Třetí"
         )
 
         with ZipFile(self.get_testfilename("roundtrip.odt")) as archive:
-            assert "Vyzkoušejte" in archive.read("content.xml").decode()
+            content = parse_xml(archive.read("content.xml"))
+            (link,) = content.findall(
+                ".//text:p/text:a[@xlink:href='https://demo.weblate.org/']",
+                namespaces={
+                    prefix: content.nsmap[prefix] for prefix in ("text", "xlink")
+                },
+            )
+            paragraph = link.getparent()
+            assert paragraph is not None
+            assert (paragraph.text, link.text, link.tail) == expected
