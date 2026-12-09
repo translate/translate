@@ -377,10 +377,11 @@ class terminologymatcher(matcher):
         comparer = self.comparer
         # The base terminology search only looks at the first MAX_LEN code points, so the
         # offset table only needs that prefix even when the unit is much longer. A subclass
-        # can override similarity() to search further, so check the method, not the class.
+        # or an instance can replace similarity() to search further, so resolve the callable
+        # that is actually invoked (a bound method's __func__, or nothing for a plain function).
         limit = (
             comparer.MAX_LEN
-            if getattr(type(comparer), "similarity", None)
+            if getattr(comparer.similarity, "__func__", None)
             is terminology.TerminologyComparer.similarity
             else None
         )
