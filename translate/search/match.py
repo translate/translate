@@ -376,10 +376,14 @@ class terminologymatcher(matcher):
         """
         comparer = self.comparer
         # TerminologyComparer only searches the first MAX_LEN code points, so the offset
-        # table only needs that prefix even when the unit is much longer
-        text, offsets = _lowercase_with_offsets(
-            text, getattr(comparer, "MAX_LEN", None)
+        # table only needs that prefix even when the unit is much longer. A custom comparer
+        # may use MAX_LEN for something else, so do not truncate its input.
+        limit = (
+            comparer.MAX_LEN
+            if isinstance(comparer, terminology.TerminologyComparer)
+            else None
         )
+        text, offsets = _lowercase_with_offsets(text, limit)
         # Measure the query after lowercasing: it can add code points ("İ" becomes two),
         # and both the minimum-length guard and the candidate cutoff refer to the text searched
         if len(text) < self.getstartlength(0, ""):  # parameters unused

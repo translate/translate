@@ -242,6 +242,28 @@ class TestMatch:
         ]
         assert self.candidatestrings(matcher.matches("x" * 500 + " needle")) == []
 
+    def test_custom_comparer_is_not_truncated_by_an_unrelated_max_len(self) -> None:
+        """MAX_LEN is only a search window for TerminologyComparer, not every comparer."""
+
+        class FullTextComparer:
+            MAX_LEN = 5
+
+            def __init__(self) -> None:
+                self.match_info = {}
+
+            def similarity(self, text, term, stoppercentage=40) -> int:
+                pos = text.find(term)
+                if pos < 0:
+                    return 0
+                self.match_info[term] = {"pos": pos}
+                return 100
+
+        csvfile = self.buildcsv(["needle"], ["found"])
+        matcher = match.terminologymatcher(csvfile, comparer=FullTextComparer())
+        assert self.candidatestrings(matcher.matches("x" * 20 + " needle")) == [
+            "needle"
+        ]
+
     def test_altered_forms_keep_candidates_sorted(self) -> None:
         """
         Altered forms of long terms must not hide short terms (#3017).
