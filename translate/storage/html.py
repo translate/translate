@@ -27,6 +27,13 @@ from translate.lang.data import is_rtl
 from translate.storage import base
 from translate.storage.base import ParseError
 
+DEFAULT_MAX_NESTING_DEPTH = 256
+DEFAULT_MAX_METADATA_BYTES = 16 * 1024 * 1024
+
+
+class HTMLLimitError(ParseError):
+    """The HTML parser exceeded its nesting or metadata budget."""
+
 
 class htmlunit(base.TranslationUnit):
     """A unit of translatable/localisable HTML content."""
@@ -201,9 +208,23 @@ class htmlfile(html.parser.HTMLParser, base.TranslationStore):
         re.IGNORECASE,
     )
 
-    def __init__(self, inputfile=None, callback=None) -> None:
+    def __init__(
+        self,
+        inputfile=None,
+        callback=None,
+        *,
+        max_nesting_depth: int | None = DEFAULT_MAX_NESTING_DEPTH,
+        max_metadata_bytes: int | None = DEFAULT_MAX_METADATA_BYTES,
+    ) -> None:
         super().__init__(convert_charrefs=False)
         base.TranslationStore.__init__(self)
+        if any(
+            limit is not None and limit < 0
+            for limit in (max_nesting_depth, max_metadata_bytes)
+        ):
+            raise ValueError("HTML parser limits must be nonnegative")
+        self._max_nesting_depth = max_nesting_depth
+        self._remaining_metadata_bytes = max_metadata_bytes
 
         # store parameters
         self.filename = getattr(inputfile, "name", None)
@@ -393,9 +414,68 @@ class htmlfile(html.parser.HTMLParser, base.TranslationStore):
             "preformatted": "pre" in self.tag_path,
         }
 
-    def _build_docpath(self) -> str:
+    def _charge_metadata(self, characters: int) -> None:
+        if self._remaining_metadata_bytes is not None:
+            # Strings can use up to four bytes per character in memory.
+            self._remaining_metadata_bytes -= 4 * characters
+            if self._remaining_metadata_bytes < 0:
+                raise HTMLLimitError("HTML translation metadata exceeds the byte limit")
+
+    def _id_context(self, value: str, line: int, column: int) -> tuple[str, str]:
+        filename = str(self.filename)
+        if value in self._id_seen:
+            position = f":{line}-{column}"
+            label_length = len(value) + len(position)
+            self._charge_metadata(2 * label_length + len(filename) + 1)
+            label = f"{value}{position}"
+            return label, f"{filename}+{label}"
+        self._charge_metadata(len(filename) + 1 + len(value))
+        self._id_seen.add(value)
+        return value, f"{filename}:{value}"
+
+    def _ancestor_context(self) -> str:
+        line, column = self.getpos()
+        ancestor_line, ancestor_column = (
+            self._id_pos_stack[-1] if self._id_pos_stack else (1, 1)
+        )
+        position = f":{line - ancestor_line}-{column + 1 - ancestor_column}"
+        depth = self._id_depth_stack[-1] if self._id_depth_stack else -1
+        tags = self.tag_path[depth + 1 :]
+        label = (
+            self._ancestor_id_label_stack[-1]
+            if self._ancestor_id_label_stack
+            else self.ancestor_id_stack[-1]
+        )
+        path_length = len(label) + sum(len(tag) + 1 for tag in tags)
+        filename = str(self.filename)
+        self._charge_metadata(len(filename) + 1 + path_length + len(position))
+        if tags:
+            self._charge_metadata(path_length)
+            label = ".".join([label, *tags])
+        return f"{filename}+{label}{position}"
+
+    def _build_docpath(self, attrname: str = "") -> str:
         """Build the current document path from the docpath stack."""
-        return "/".join(f"{tag}[{index}]" for tag, index in self._docpath_stack)
+        self._charge_metadata(
+            sum(len(tag) + len(str(index)) + 3 for tag, index in self._docpath_stack)
+            + (len(attrname) + 2 if attrname else 0)
+        )
+        path = "/".join(f"{tag}[{index}]" for tag, index in self._docpath_stack)
+        return f"{path}[{attrname}]" if attrname else path
+
+    def _build_location(self, attrname: str = "") -> str:
+        filename = str(self.filename)
+        line, column = self.getpos()
+        position = f":{line}-{column + 1}"
+        self._charge_metadata(
+            len(filename)
+            + sum(len(tag) + 1 for tag in self.tag_path)
+            + len(position)
+            + (len(attrname) + 2 if attrname else 0)
+        )
+        path = ".".join(self.tag_path)
+        suffix = f"[{attrname}]" if attrname else ""
+        return f"{filename}+{path}{suffix}{position}"
 
     def begin_translation_unit(self, inherited_metadata=None) -> None:
         # at the start of a translation unit:
@@ -403,7 +483,7 @@ class htmlfile(html.parser.HTMLParser, base.TranslationStore):
         # and prepare for the new.
         self.emit_translation_unit()
         self.tu_content = []
-        self.tu_location = f"{self.filename}+{'.'.join(self.tag_path)}:{self.getpos()[0]}-{self.getpos()[1] + 1}"
+        self.tu_location = self._build_location()
         self.tu_docpath = self._build_docpath()
         self.tu_inherited_metadata = inherited_metadata or {}
 
@@ -561,10 +641,10 @@ class htmlfile(html.parser.HTMLParser, base.TranslationStore):
             inherited_translate_comments = self.tu_inherited_metadata.get(
                 "translate_comments", []
             )
-            if unit_reused:
-                existing_comments = set(
-                    unit.getnotes(origin="source code").splitlines()
-                )
+            previous_notes = unit.getnotes(origin="source code") if unit_reused else ""
+            if unit_reused and inherited_translate_comments:
+                self._charge_metadata(len(previous_notes))
+                existing_comments = set(previous_notes.splitlines())
                 inherited_translate_comments = [
                     comment
                     for comment in inherited_translate_comments
@@ -582,6 +662,10 @@ class htmlfile(html.parser.HTMLParser, base.TranslationStore):
             # Combine and add all comments to the unit
             all_comments = comments + translate_comments
             if all_comments:
+                self._charge_metadata(
+                    sum(len(comment) + 1 for comment in all_comments)
+                    + len(previous_notes)
+                )
                 unit.addnote("\n".join(all_comments), origin="source code")
 
             html_content = (
@@ -660,13 +744,10 @@ class htmlfile(html.parser.HTMLParser, base.TranslationStore):
         return self.WHITESPACE_RE.sub(" ", attrvalue).strip()
 
     def get_attribute_location(self, attrname: str) -> str:
-        return (
-            f"{self.filename}+{'.'.join(self.tag_path)}"
-            f"[{attrname}]:{self.getpos()[0]}-{self.getpos()[1] + 1}"
-        )
+        return self._build_location(attrname)
 
     def get_attribute_docpath(self, attrname: str) -> str:
-        return f"{self._build_docpath()}[{attrname}]"
+        return self._build_docpath(attrname)
 
     def emit_attribute_translation_units(self, markup) -> None:
         if "attribute_tus" in markup:
@@ -674,6 +755,8 @@ class htmlfile(html.parser.HTMLParser, base.TranslationStore):
                 # Attribute context: prefer explicit translate_context; otherwise use context_hint only if needed
                 attr_suffix = f"[{tu.get('attrname')}]" if tu.get("attrname") else ""
                 explicit = markup.get("translate_context")
+                if explicit:
+                    self._charge_metadata(len(explicit) + len(attr_suffix))
                 full_explicit = f"{explicit}{attr_suffix}" if explicit else None
 
                 # If explicit context exists, reuse an existing unit (source+context)
@@ -694,6 +777,8 @@ class htmlfile(html.parser.HTMLParser, base.TranslationStore):
 
                 if not full_explicit:
                     hint_base = markup.get("context_hint")
+                    if hint_base:
+                        self._charge_metadata(len(hint_base) + len(attr_suffix))
                     hint = f"{hint_base}{attr_suffix}" if hint_base else None
                     self._register_unit_for_disambiguation(
                         unit, tu["html_content"], hint
@@ -787,6 +872,21 @@ class htmlfile(html.parser.HTMLParser, base.TranslationStore):
         if len(self._sibling_counts) > 1:
             self._sibling_counts.pop()
 
+    def _start_element(self, tag: str) -> None:
+        self.auto_close_empty_element()
+        if (
+            self._max_nesting_depth is not None
+            and len(self.tag_path) >= self._max_nesting_depth
+        ):
+            raise HTMLLimitError(
+                f"HTML nesting exceeds {self._max_nesting_depth} open elements"
+            )
+        self.tag_path.append(tag)
+        counts = self._sibling_counts[-1]
+        counts[tag] = counts.get(tag, 0) + 1
+        self._docpath_stack.append((tag, counts[tag]))
+        self._sibling_counts.append({})
+
     def auto_close_empty_element(self) -> None:
         if self.tag_path and self.tag_path[-1] in self.EMPTY_HTML_ELEMENTS:
             self.tag_path.pop()
@@ -811,14 +911,7 @@ class htmlfile(html.parser.HTMLParser, base.TranslationStore):
     # From here on below, follows the methods of the HTMLParser
 
     def handle_starttag(self, tag, attrs) -> None:
-        self.auto_close_empty_element()
-        self.tag_path.append(tag)
-
-        # Update docpath tracking: count siblings and push new level
-        counts = self._sibling_counts[-1]
-        counts[tag] = counts.get(tag, 0) + 1
-        self._docpath_stack.append((tag, counts[tag]))
-        self._sibling_counts.append({})
+        self._start_element(tag)
 
         # Check for data-translate-ignore attribute
         attrs_dict = dict(attrs)
@@ -847,12 +940,13 @@ class htmlfile(html.parser.HTMLParser, base.TranslationStore):
         }
 
         # Extract data-translate-comment attribute
-        if "data-translate-comment" in attrs_dict:
+        if attrs_dict.get("data-translate-comment") is not None:
             markup["translate_comment"] = attrs_dict["data-translate-comment"]
 
         # Extract data-translate-context attribute
         if "data-translate-context" in attrs_dict:
             context_raw = attrs_dict.get("data-translate-context") or ""
+            self._charge_metadata(len(context_raw))
             context_value = self.WHITESPACE_RE.sub(" ", context_raw).strip()
             if context_value:
                 markup["translate_context"] = context_value
@@ -861,19 +955,13 @@ class htmlfile(html.parser.HTMLParser, base.TranslationStore):
         elif "id" in attrs_dict:
             # Fallback: use element id as context if present, prefixed with filename
             id_raw = attrs_dict.get("id") or ""
+            self._charge_metadata(len(id_raw))
             id_value = self.WHITESPACE_RE.sub(" ", id_raw).strip()
             if id_value:
                 id_line, id_col = self.getpos()[0], self.getpos()[1] + 1
-                # Determine label for ancestor path hints
-                if id_value in getattr(self, "_id_seen", set()):
-                    id_label = f"{id_value}:{id_line}-{id_col}"
-                    markup["context_hint"] = (
-                        f"{self.filename}+{id_value}:{id_line}-{id_col}"
-                    )
-                else:
-                    id_label = id_value
-                    markup["context_hint"] = f"{self.filename}:{id_value}"
-                    self._id_seen.add(id_value)
+                id_label, markup["context_hint"] = self._id_context(
+                    id_value, id_line, id_col
+                )
                 self.ancestor_id_stack.append(id_value)
                 self._ancestor_id_label_stack.append(id_label)
                 self._id_pushed_stack.append(True)
@@ -881,28 +969,8 @@ class htmlfile(html.parser.HTMLParser, base.TranslationStore):
                 self._id_pos_stack.append((id_line, id_col))
         else:
             # No explicit context and no own id; if within ancestor with id, use path
-            ancestor_id = self.ancestor_id_stack[-1] if self.ancestor_id_stack else None
-            if ancestor_id:
-                line, col = self.getpos()[0], self.getpos()[1] + 1
-                # Build relative tag path from nearest id ancestor depth
-                id_depth = self._id_depth_stack[-1] if self._id_depth_stack else -1
-                rel_tags = self.tag_path[id_depth + 1 :]
-                ancestor_label = (
-                    self._ancestor_id_label_stack[-1]
-                    if self._ancestor_id_label_stack
-                    else ancestor_id
-                )
-                path = (
-                    ".".join([ancestor_label, *rel_tags])
-                    if rel_tags
-                    else ancestor_label
-                )
-                ancestor_line, ancestor_col = (
-                    self._id_pos_stack[-1] if self._id_pos_stack else (1, 1)
-                )
-                rel_line = line - ancestor_line
-                rel_col = col - ancestor_col
-                markup["context_hint"] = f"{self.filename}+{path}:{rel_line}-{rel_col}"
+            if self.ancestor_id_stack:
+                markup["context_hint"] = self._ancestor_context()
             self._id_pushed_stack.append(False)
 
         self.append_markup(markup)
@@ -963,14 +1031,7 @@ class htmlfile(html.parser.HTMLParser, base.TranslationStore):
             self.resume_translation_unit_after_ignored_content()
 
     def handle_startendtag(self, tag, attrs) -> None:
-        self.auto_close_empty_element()
-        self.tag_path.append(tag)
-
-        # Update docpath tracking: count siblings and push new level
-        counts = self._sibling_counts[-1]
-        counts[tag] = counts.get(tag, 0) + 1
-        self._docpath_stack.append((tag, counts[tag]))
-        self._sibling_counts.append({})
+        self._start_element(tag)
 
         # Check for data-translate-ignore attribute
         attrs_dict = dict(attrs)
@@ -996,30 +1057,26 @@ class htmlfile(html.parser.HTMLParser, base.TranslationStore):
         }
 
         # Extract data-translate-comment attribute
-        if "data-translate-comment" in attrs_dict:
+        if attrs_dict.get("data-translate-comment") is not None:
             markup["translate_comment"] = attrs_dict["data-translate-comment"]
 
         # Extract data-translate-context attribute
         if "data-translate-context" in attrs_dict:
             context_raw = attrs_dict.get("data-translate-context") or ""
+            self._charge_metadata(len(context_raw))
             context_value = self.WHITESPACE_RE.sub(" ", context_raw).strip()
             if context_value:
                 markup["translate_context"] = context_value
                 self._id_pushed_stack.append(False)
         elif "id" in attrs_dict:
             id_raw = attrs_dict.get("id") or ""
+            self._charge_metadata(len(id_raw))
             id_value = self.WHITESPACE_RE.sub(" ", id_raw).strip()
             if id_value:
                 id_line, id_col = self.getpos()[0], self.getpos()[1] + 1
-                if id_value in getattr(self, "_id_seen", set()):
-                    id_label = f"{id_value}:{id_line}-{id_col}"
-                    markup["context_hint"] = (
-                        f"{self.filename}+{id_value}:{id_line}-{id_col}"
-                    )
-                else:
-                    id_label = id_value
-                    markup["context_hint"] = f"{self.filename}:{id_value}"
-                    self._id_seen.add(id_value)
+                id_label, markup["context_hint"] = self._id_context(
+                    id_value, id_line, id_col
+                )
                 # temporary ancestor; will be popped below
                 self.ancestor_id_stack.append(id_value)
                 self._ancestor_id_label_stack.append(id_label)
@@ -1028,27 +1085,8 @@ class htmlfile(html.parser.HTMLParser, base.TranslationStore):
                 self._id_pos_stack.append((id_line, id_col))
         else:
             # No explicit context and no own id; if within ancestor with id, use path as hint
-            ancestor_id = self.ancestor_id_stack[-1] if self.ancestor_id_stack else None
-            if ancestor_id:
-                line, col = self.getpos()[0], self.getpos()[1] + 1
-                id_depth = self._id_depth_stack[-1] if self._id_depth_stack else -1
-                rel_tags = self.tag_path[id_depth + 1 :]
-                ancestor_label = (
-                    self._ancestor_id_label_stack[-1]
-                    if self._ancestor_id_label_stack
-                    else ancestor_id
-                )
-                path = (
-                    ".".join([ancestor_label, *rel_tags])
-                    if rel_tags
-                    else ancestor_label
-                )
-                ancestor_line, ancestor_col = (
-                    self._id_pos_stack[-1] if self._id_pos_stack else (1, 1)
-                )
-                rel_line = line - ancestor_line
-                rel_col = col - ancestor_col
-                markup["context_hint"] = f"{self.filename}+{path}:{rel_line}-{rel_col}"
+            if self.ancestor_id_stack:
+                markup["context_hint"] = self._ancestor_context()
             self._id_pushed_stack.append(False)
 
         self.append_markup(markup)
