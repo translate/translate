@@ -22,6 +22,7 @@ strings in the IDML template. It creates a new IDML file using the translations
 of the PO file.
 """
 
+from functools import partial
 from io import BytesIO
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -106,7 +107,9 @@ def translate_idml(template, input_file, translatable_files):
                 file_unit_tree,
                 replace_dom_text(
                     make_parse_state,
-                    dom_retriever=get_po_source_target_doms,
+                    dom_retriever=partial(
+                        get_po_source_target_doms, skip_untranslated=True
+                    ),
                     process_translatable=process_idml_translatable,
                 ),
             )

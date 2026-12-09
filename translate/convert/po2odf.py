@@ -23,6 +23,7 @@ See: https://docs.translatehouse.org/projects/translate-toolkit/en/latest/comman
 for examples and usage instructions.
 """
 
+from functools import partial
 from typing import IO
 
 from translate.convert import convert
@@ -38,7 +39,7 @@ def convertpo(
     dom_trees = translate_odf(
         template,
         input_file,
-        get_po_source_target_doms,
+        partial(get_po_source_target_doms, skip_untranslated=True),
         include_fuzzy=False,
     )
     write_odf(template, output_file, dom_trees)

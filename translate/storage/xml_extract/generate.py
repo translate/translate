@@ -16,11 +16,26 @@
 # You should have received a copy of the GNU General Public License
 # along with this program; if not, see <https://www.gnu.org/licenses/>.
 
+import re
+from copy import deepcopy
+
 from lxml import etree
 
 from translate.misc.xml_helpers import parse_xml
 from translate.storage.xml_extract import extract, misc
 from translate.storage.xml_name import XmlNamer
+
+_CDATA_START = "<![CDATA["
+_CDATA_END = "]]>"
+_PO_TARGET_MARKUP = re.compile(
+    re.escape(_CDATA_START) + r"""|</?[^\W\d](?:[^<>"']|"[^"<]*"|'[^'<]*')*>"""
+    r"|&(?!amp;|lt;|gt;|quot;|apos;|#[0-9]+;|#x[0-9a-fA-F]+;)"
+    r"|<(?!(?:/?[gx](?=[\s/>]|$)|[!?/]))"
+)
+
+
+class InvalidPOPlaceablesError(ValueError):
+    """A PO fragment cannot be used to replace structured document text."""
 
 
 def _get_tag_arrays(dom_node):
@@ -237,18 +252,103 @@ def get_xliff_source_target_doms(unit):
     return (unit.source_dom, unit.source_dom)
 
 
-def get_po_source_target_doms(unit):
-    """Build source and target DOM objects from PO strings with placeables."""
+def _escape_po_target_text(value: str) -> str:
+    parts = []
+    start = 0
+    while match := _PO_TARGET_MARKUP.search(value, start):
+        parts.append(value[start : match.start()])
+        markup = match[0]
+        start = match.end()
+        if markup == _CDATA_START:
+            end = value.find(_CDATA_END, start)
+            if end < 0:
+                # Leave the incomplete CDATA section for the XML parser to reject.
+                start = match.start()
+                break
+            start = end + len(_CDATA_END)
+            parts.append(value[match.start() : start])
+        elif markup == "&":
+            parts.append("&amp;")
+        elif markup == "<":
+            parts.append("&lt;")
+        else:
+            parts.append(markup)
+    parts.append(value[start:])
+    return "".join(parts)
 
-    def parse_fragment(value, name):
-        wrapper = parse_xml(f"<wrapper>{value}</wrapper>")
-        node = etree.Element(name)
-        node.text = wrapper.text
-        node.extend(wrapper.iterchildren())
-        return node
 
-    source_dom = parse_fragment(unit.source, "source")
-    target_dom = parse_fragment(unit.target or unit.source, "target")
+def _parse_po_fragment(value: str, element: str) -> etree._Element:
+    try:
+        return parse_xml(f"<{element}>{value}</{element}>")
+    except etree.XMLSyntaxError as error:
+        raise InvalidPOPlaceablesError(
+            f"Invalid XML in PO {element} fragment"
+        ) from error
+
+
+def _po_placeable_structure(root: etree._Element) -> dict[str, tuple[str, str | None]]:
+    structure = {}
+    for node in root.iterdescendants():
+        tag = node.tag
+        placeable_id = node.get("id")
+        if (
+            not isinstance(tag, str)
+            or tag not in {"g", "x"}
+            or not placeable_id
+            or placeable_id in structure
+            or (tag == "x" and (len(node) or node.text))
+        ):
+            raise InvalidPOPlaceablesError("Invalid or duplicate PO placeable")
+        parent = node.getparent()
+        structure[placeable_id] = (
+            tag,
+            parent.get("id") if parent is not None else None,
+        )
+    return structure
+
+
+def _parse_po_source_and_target(source: str, target: str):
+    source_dom = _parse_po_fragment(source, "source")
+    source_placeables = _po_placeable_structure(source_dom)
+    if target.strip():
+        # Try XML first so already escaped text and CDATA keep their meaning.
+        try:
+            target_dom = _parse_po_fragment(target, "target")
+        except InvalidPOPlaceablesError:
+            normalized = _escape_po_target_text(target)
+            target_dom = _parse_po_fragment(normalized, "target")
+        target_placeables = _po_placeable_structure(target_dom)
+        text = list(target_dom.itertext())
+        # A target containing only placeables can intentionally clear text.
+        if not text or any(part.strip() for part in text):
+            if source_placeables != target_placeables:
+                raise InvalidPOPlaceablesError(
+                    "PO target must preserve the source placeable IDs, tags and parents"
+                )
+            return source_dom, target_dom
+
+    return source_dom, None
+
+
+def validate_po_target(source: str, target: str) -> None:
+    """Raise InvalidPOPlaceablesError if a target cannot be applied to its source."""
+    _parse_po_source_and_target(source, target)
+
+
+def get_po_source_target_doms(unit, *, skip_untranslated: bool = False):
+    """Build PO fragment DOMs, optionally omitting untranslated targets."""
+    try:
+        source_dom, target_dom = _parse_po_source_and_target(
+            unit.source, unit.target or ""
+        )
+    except InvalidPOPlaceablesError as error:
+        location = ", ".join(unit.getlocations())
+        raise InvalidPOPlaceablesError(
+            f"{error} ({location})" if location else str(error)
+        ) from error
+    if target_dom is None and not skip_untranslated:
+        target_dom = deepcopy(source_dom)
+        target_dom.tag = "target"
     return source_dom, target_dom
 
 
@@ -276,6 +376,8 @@ def replace_dom_text(
         children.
         """
         source_dom, target_dom = dom_retriever(unit)
+        if target_dom is None:
+            return
 
         # Build a tree of (non-DOM) nodes which correspond to the translatable DOM nodes in 'dom_node'.
         # Pass in a fresh parse_state every time, so as avoid working with stale parse state info.

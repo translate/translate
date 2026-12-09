@@ -26,6 +26,10 @@ back into the right paragraph, style, metadata, or embedded ODF object.
 Repeated messages are disambiguated with location-based PO contexts.
 
 Inline ODF markup is represented by XLIFF-style ``<g>`` and ``<x>``
-placeables in PO messages. Translators should preserve their identifiers.
-Empty and fuzzy PO translations leave the corresponding template content
-unchanged.
+placeables in PO messages. Translators must preserve their identifiers, tag
+types, and parent placeables, and can reorder siblings. Literal ampersands
+and angle brackets in translation text are escaped as needed. Empty and
+whitespace-only targets retain the template text. A target consisting only of
+the source placeables can intentionally clear the text while preserving the
+inline elements. ``po2odf`` skips fuzzy translations. The same fragment rules
+apply to ``po2idml``.
