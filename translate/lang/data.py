@@ -377,7 +377,7 @@ cldr_plural_categories = [
     "other",
 ]
 
-"""List of plural tags generated from CLDR 44.0.1 using
+"""List of plural tags generated from CLDR 49 using
 https://github.com/WeblateOrg/language-data
 """
 plural_tags = {
