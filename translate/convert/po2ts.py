@@ -82,11 +82,16 @@ class po2ts:
         """Converts a .po file to .ts format (using a template .ts file if given)."""
         tsfile = ts2.tsfile() if templatefile is None else ts2.tsfile(templatefile)
         # Messages already in the template get the translation in place;
-        # adding them again would leave the untranslated copy first.
-        template_units = {
-            (unit.getcontextname(), unit.source, unit._get_disambiguation()): unit
-            for unit in tsfile.units
-        }
+        # adding them again would leave the untranslated copy first. The key
+        # matches the msgctxt ts2po writes: the disambiguation, else the id.
+        template_units = {}
+        for unit in tsfile.units:
+            key = (
+                unit.getcontextname(),
+                unit.source,
+                unit._get_disambiguation() or unit.xmlelement.get("id", ""),
+            )
+            template_units.setdefault(key, []).append(unit)
         for inputunit in inputstore.units:
             if inputunit.isheader() or inputunit.isblank():
                 continue
@@ -124,15 +129,30 @@ class po2ts:
                         contextname = ""
                 else:
                     contextname = context
-                tsunit = template_units.get(
+                # ts2po --duplicates=merge writes one PO unit for messages that
+                # are repeated in the template, so fill every one of them.
+                matches = template_units.get(
                     (contextname, source, inputunit.getcontext())
                 )
-                if tsunit is not None:
-                    tsunit.target = translation
-                    if is_obsolete:
-                        tsunit.set_state_n(tsunit.S_OBSOLETE)
-                    else:
-                        tsunit.markfuzzy(not inputunit.istranslated())
+                if matches:
+                    for tsunit in matches:
+                        tsunit.target = translation
+                        if developer_comments:
+                            tsunit.addnote(
+                                developer_comments,
+                                origin="developer",
+                                position="replace",
+                            )
+                        if translator_comments:
+                            tsunit.addnote(
+                                translator_comments,
+                                origin="translator",
+                                position="replace",
+                            )
+                        if is_obsolete:
+                            tsunit.set_state_n(tsunit.S_OBSOLETE)
+                        else:
+                            tsunit.markfuzzy(not inputunit.istranslated())
                     continue
                 tsunit = ts2.tsunit(source)
                 tsunit.target = translation
