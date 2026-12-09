@@ -64,7 +64,8 @@ def _lowercase_with_offsets(
         if len(offsets) >= len(lowered):
             break
     del offsets[len(lowered) :]
-    offsets.append(len(original))
+    # Sentinel: one past the last original character the table covers.
+    offsets.append(offsets[-1] + 1 if offsets else 0)
     return lowered, offsets
 
 
