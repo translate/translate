@@ -262,6 +262,30 @@ class TestMatch:
             "needle"
         ]
 
+    def test_comparer_with_only_an_instance_similarity_is_not_rejected(self) -> None:
+        """A duck-typed comparer can define similarity on the instance, not the class."""
+
+        class Holder:
+            pass
+
+        comparer = Holder()
+        comparer.match_info = {}
+        comparer.MAX_LEN = 5
+
+        def similarity(text, term, stoppercentage=40) -> int:
+            pos = text.find(term)
+            if pos < 0:
+                return 0
+            comparer.match_info[term] = {"pos": pos}
+            return 100
+
+        comparer.similarity = similarity
+        csvfile = self.buildcsv(["needle"], ["found"])
+        matcher = match.terminologymatcher(csvfile, comparer=comparer)
+        assert self.candidatestrings(matcher.matches("x" * 20 + " needle")) == [
+            "needle"
+        ]
+
     def test_altered_forms_keep_candidates_sorted(self) -> None:
         """
         Altered forms of long terms must not hide short terms (#3017).

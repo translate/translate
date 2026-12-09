@@ -380,7 +380,8 @@ class terminologymatcher(matcher):
         # can override similarity() to search further, so check the method, not the class.
         limit = (
             comparer.MAX_LEN
-            if type(comparer).similarity is terminology.TerminologyComparer.similarity
+            if getattr(type(comparer), "similarity", None)
+            is terminology.TerminologyComparer.similarity
             else None
         )
         text, offsets = _lowercase_with_offsets(text, limit)
