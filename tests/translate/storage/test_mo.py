@@ -1,9 +1,13 @@
 import os
+import struct
 import subprocess
 import sys
 from io import BytesIO
+from unittest.mock import patch
 
-from translate.storage import factory, mo
+import pytest
+
+from translate.storage import base, factory, mo
 from translate.tools import pocompile
 
 from . import test_base
@@ -520,6 +524,82 @@ class TestMOFile(test_base.TestTranslationStore):
             assert len(newstore.units) == 1
             assert newstore.units[0].source == "source"
             assert newstore.units[0].target == "target"
+
+    def test_unit_limit_applies_before_constructing_units(self) -> None:
+        catalog = self.StoreClass()
+        catalog.addsourceunit("message").target = "translation"
+        data = bytes(catalog)
+
+        with (
+            patch.object(self.StoreClass, "addunit", side_effect=AssertionError),
+            base.limit_parsed_units(0),
+            pytest.raises(base.ParseError, match="unit extraction limit"),
+        ):
+            self.StoreClass(data)
+        with base.limit_parsed_units(1):
+            assert self.StoreClass(data).units[0].target == "translation"
+
+    @pytest.mark.parametrize("endian", ["<", ">"])
+    def test_reference_budget_counts_both_tables(self, endian, monkeypatch) -> None:
+        descriptor = struct.Struct(f"{endian}ii")
+        catalog = bytearray(64)
+        source_table, target_table = 0, 2 * descriptor.size
+        # Repeated descriptors share the same short string. Keep the fixture at the
+        # preflight level so it exercises accounting without decoding strings.
+        for position, length in enumerate((16, 16, 16, 16)):
+            descriptor.pack_into(catalog, position * descriptor.size, length, 32)
+        monkeypatch.setattr(mo, "_MAX_REFERENCED_BYTES_RATIO", 1)
+        self.StoreClass._check_descriptors(
+            bytes(catalog), descriptor, 2, source_table, target_table
+        )
+
+        for table in (source_table, target_table):
+            descriptor.pack_into(catalog, table, 17, 32)
+            with pytest.raises(base.ParseError, match="decoded byte limit"):
+                self.StoreClass._check_descriptors(
+                    bytes(catalog), descriptor, 2, source_table, target_table
+                )
+            descriptor.pack_into(catalog, table, 16, 32)
+
+    def test_parse_accepts_shared_translation(self) -> None:
+        catalog = self.StoreClass()
+        catalog.addsourceunit("colour").target = "Farbe"
+        catalog.addsourceunit("colour swatch").target = "Farbe"
+        data = bytearray(bytes(catalog))
+
+        endian, _, _, count, _, target_table, _, _ = catalog.parse_header(bytes(data))
+        assert count == 2
+        descriptor = struct.Struct(f"{endian}ii")
+        translation = descriptor.unpack_from(data, target_table)
+        descriptor.pack_into(data, target_table + descriptor.size, *translation)
+
+        parsed = self.StoreClass(bytes(data))
+        assert {unit.source: unit.target for unit in parsed.units} == {
+            "colour": "Farbe",
+            "colour swatch": "Farbe",
+        }
+
+    @pytest.mark.parametrize(
+        ("field_offset", "value", "message"),
+        [
+            (8, -1, "descriptor table"),
+            (12, len(MO_BIG_ENDIAN), "descriptor table"),
+            (28, -1, "string is out of bounds"),
+            (44 + 4, len(MO_BIG_ENDIAN), "string is out of bounds"),
+        ],
+    )
+    def test_invalid_descriptor(self, field_offset, value, message) -> None:
+        data = bytearray(MO_BIG_ENDIAN)
+        struct.pack_into(">i", data, field_offset, value)
+        with pytest.raises(base.ParseError, match=message):
+            self.StoreClass(bytes(data))
+
+    @pytest.mark.parametrize("extension", ["mo", "gmo"])
+    def test_factory_rejects_truncated_catalog(self, tmp_path, extension) -> None:
+        path = tmp_path / f"messages.{extension}"
+        path.write_bytes(MO_BIG_ENDIAN[:20])
+        with pytest.raises(base.ParseError, match="header is truncated"):
+            factory.getobject(str(path))
 
     def test_output(self) -> None:
         assert len(posources) == len(mosources), "Missing MO rendering for PO sources"
