@@ -227,6 +227,21 @@ class TestMatch:
             ("TerminologyPlaceable", "APİ")
         ]
 
+    def test_offset_map_is_bounded_by_the_searchable_prefix(self) -> None:
+        """A long unit must not build an offset for every character."""
+        lowered, offsets = match._lowercase_with_offsets("a" * 100_000, 500)
+        assert len(lowered) == 500
+        assert len(offsets) == 501
+
+    def test_terminology_search_stays_inside_the_comparer_window(self) -> None:
+        """Terms after the comparer's 500-code-point window are not matches."""
+        csvfile = self.buildcsv(["needle"], ["found"])
+        matcher = match.terminologymatcher(csvfile)
+        assert self.candidatestrings(matcher.matches("x" * 400 + " needle")) == [
+            "needle"
+        ]
+        assert self.candidatestrings(matcher.matches("x" * 500 + " needle")) == []
+
     def test_altered_forms_keep_candidates_sorted(self) -> None:
         """
         Altered forms of long terms must not hide short terms (#3017).

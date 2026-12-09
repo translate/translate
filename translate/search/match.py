@@ -37,7 +37,9 @@ def sourcelen(unit):
     return len(unit.source)
 
 
-def _lowercase_with_offsets(original: str) -> tuple[str, list[int]]:
+def _lowercase_with_offsets(
+    original: str, limit: int | None = None
+) -> tuple[str, list[int]]:
     """
     Lowercase ``original`` and remember where each lowered character came from.
 
@@ -45,15 +47,23 @@ def _lowercase_with_offsets(original: str) -> tuple[str, list[int]]:
     match found in the lowered text can cover a different number of characters
     in the original. Consumers slice the original string, so offsets have to be
     mapped back; building the table once per search keeps that cheap.
+
+    ``limit`` bounds the table to the part of the text that is actually
+    searched, so a long source unit does not pay for an offset per character.
     """
     # Lowercase the whole string: Greek final sigma depends on its position in the
     # word, so a per-character pass turns ΚΟΣΜΟΣ into κοσμοσ instead of κοσμος.
     lowered = original.lower()
+    if limit is not None:
+        lowered = lowered[:limit]
     offsets = []
     for index, char in enumerate(original):
         # Unicode's context-sensitive mapping (final sigma) keeps the code-point
         # count, so each character's own length still describes `lowered`.
         offsets.extend([index] * len(char.lower()))
+        if len(offsets) >= len(lowered):
+            break
+    del offsets[len(lowered) :]
     offsets.append(len(original))
     return lowered, offsets
 
@@ -364,14 +374,18 @@ class terminologymatcher(matcher):
         Normal matching after converting text to lower case. Then replace
         with the original unit to retain comments, etc.
         """
-        text, offsets = _lowercase_with_offsets(text)
+        comparer = self.comparer
+        # TerminologyComparer only searches the first MAX_LEN code points, so the offset
+        # table only needs that prefix even when the unit is much longer
+        text, offsets = _lowercase_with_offsets(
+            text, getattr(comparer, "MAX_LEN", None)
+        )
         # Measure the query after lowercasing: it can add code points ("İ" becomes two),
         # and both the minimum-length guard and the candidate cutoff refer to the text searched
         if len(text) < self.getstartlength(0, ""):  # parameters unused
             # impossible to return anything
             return []
         text_l = len(text)
-        comparer = self.comparer
         comparer.match_info = {}
         match_info = {}
         matches = []
