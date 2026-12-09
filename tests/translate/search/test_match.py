@@ -200,6 +200,33 @@ class TestMatch:
             ("StringElem", "!"),
         ]
 
+    def test_context_sensitive_lowercase_still_matches(self) -> None:
+        """
+        Whole-string lowercasing keeps the Greek final sigma, so ΚΟΣΜΟΣ must
+        still match the κοσμος stored by inittm().
+        """
+        csvfile = self.buildcsv(["ΚΟΣΜΟΣ"], ["world"])
+        matcher = match.terminologymatcher(csvfile)
+        assert self.candidatestrings(matcher.matches("ΚΟΣΜΟΣ")) == ["κοσμος"]
+
+    def test_match_ending_inside_an_expansion_covers_the_whole_character(self) -> None:
+        """
+        A match on "api" inside "APİ" ends in the middle of İ's lowercase
+        expansion; the placeable must still cover the whole İ.
+        """
+        csvfile = self.buildcsv(["api"], ["API"])
+        matcher = match.terminologymatcher(csvfile)
+        previous = terminology.TerminologyPlaceable.matchers
+        try:
+            terminology.TerminologyPlaceable.matchers = [matcher]
+            parts = terminology.TerminologyPlaceable.parse("APİ")
+        finally:
+            terminology.TerminologyPlaceable.matchers = previous
+        assert isinstance(parts, list)
+        assert [(type(part).__name__, str(part)) for part in parts] == [
+            ("TerminologyPlaceable", "APİ")
+        ]
+
     def test_altered_forms_keep_candidates_sorted(self) -> None:
         """
         Altered forms of long terms must not hide short terms (#3017).

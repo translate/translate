@@ -46,19 +46,25 @@ def _lowercase_with_offsets(original: str) -> tuple[str, list[int]]:
     in the original. Consumers slice the original string, so offsets have to be
     mapped back; building the table once per search keeps that cheap.
     """
-    lowered = []
+    # Lowercase the whole string: Greek final sigma depends on its position in the
+    # word, so a per-character pass turns ΚΟΣΜΟΣ into κοσμοσ instead of κοσμος.
+    lowered = original.lower()
     offsets = []
     for index, char in enumerate(original):
-        for low in char.lower():
-            lowered.append(low)
-            offsets.append(index)
+        # Unicode's context-sensitive mapping (final sigma) keeps the code-point
+        # count, so each character's own length still describes `lowered`.
+        offsets.extend([index] * len(char.lower()))
     offsets.append(len(original))
-    return "".join(lowered), offsets
+    return lowered, offsets
 
 
 def _original_span(offsets: list[int], pos: int, length: int) -> tuple[int, int]:
     """Map a span in the lowered text back to ``(start, end)`` in the original."""
-    return offsets[pos], offsets[pos + length]
+    if length <= 0:
+        return offsets[pos], offsets[pos]
+    # A match can end inside an expansion ("i" of "İ"): offsets[pos + length]
+    # still names that same original character, so the span must include it.
+    return offsets[pos], offsets[pos + length - 1] + 1
 
 
 def _sort_matches(matches, match_info) -> None:
