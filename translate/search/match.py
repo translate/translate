@@ -375,12 +375,12 @@ class terminologymatcher(matcher):
         with the original unit to retain comments, etc.
         """
         comparer = self.comparer
-        # TerminologyComparer only searches the first MAX_LEN code points, so the offset
-        # table only needs that prefix even when the unit is much longer. A custom comparer
-        # may use MAX_LEN for something else, so do not truncate its input.
+        # The base terminology search only looks at the first MAX_LEN code points, so the
+        # offset table only needs that prefix even when the unit is much longer. A subclass
+        # can override similarity() to search further, so check the method, not the class.
         limit = (
             comparer.MAX_LEN
-            if isinstance(comparer, terminology.TerminologyComparer)
+            if type(comparer).similarity is terminology.TerminologyComparer.similarity
             else None
         )
         text, offsets = _lowercase_with_offsets(text, limit)

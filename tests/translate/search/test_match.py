@@ -242,14 +242,12 @@ class TestMatch:
         ]
         assert self.candidatestrings(matcher.matches("x" * 500 + " needle")) == []
 
-    def test_custom_comparer_is_not_truncated_by_an_unrelated_max_len(self) -> None:
-        """MAX_LEN is only a search window for TerminologyComparer, not every comparer."""
+    def test_subclass_that_widens_the_search_is_not_truncated(self) -> None:
+        """MAX_LEN is a search window only for the base similarity() implementation."""
 
-        class FullTextComparer:
-            MAX_LEN = 5
-
+        class FullTextComparer(match.terminology.TerminologyComparer):
             def __init__(self) -> None:
-                self.match_info = {}
+                super().__init__(max_len=5)
 
             def similarity(self, text, term, stoppercentage=40) -> int:
                 pos = text.find(term)
