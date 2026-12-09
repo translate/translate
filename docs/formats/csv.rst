@@ -31,6 +31,18 @@ therefore contained three columns as follows:
 Tabs and newlines are maintained, although it is not clear how easy it is to
 edit these things in a spreadsheet.
 
+Applications that read and later rewrite a CSV file can pass the same
+explicit ``dialect`` to ``csvfile(inputfile, dialect=...)`` or
+``csvfile.parse(data, dialect=...)`` on each read. A registered dialect name,
+a dialect class, or a dialect instance sets the rules for reading the header
+and data rows and for writing the file. The command-line converters continue
+to detect the dialect from the input.
+
+Pass ``has_header=False`` with explicit ``fieldnames`` to read and write a
+headerless catalog using that column order. Pass ``has_header=True`` to use
+the first row as the header. If omitted, the reader uses its existing header
+detection and the writer includes a header.
+
 Quoting is a problem, because the different spreadsheet programs handle these
 things differently. Notably, Microsoft's excel handles single quotes slightly
 differently. In future, it might be worthwhile to handle excel CSV as a
