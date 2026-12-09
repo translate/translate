@@ -234,6 +234,11 @@ class GrepFilter:
         thenewfile.setsourcelanguage(thefile.sourcelanguage)
         thenewfile.settargetlanguage(thefile.targetlanguage)
         for unit in thefile.units:
+            if unit.isheader() and isinstance(thenewfile, poheader):
+                # Skip the header unit: it is recreated below from the
+                # source file's parsed header. Copying it as well would
+                # leave the output with two headers.
+                continue
             if self.filterunit(unit):
                 thenewfile.addunit(unit)
 

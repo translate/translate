@@ -150,6 +150,57 @@ class TestPOGrep:
         )
         assert headerless_len(po.pofile(poresult).units) == 0
 
+    @staticmethod
+    def header_count(poresult):
+        """Count the header units in a serialized PO file."""
+        return sum(1 for unit in po.pofile(poresult).units if unit.isheader())
+
+    def test_single_header(self) -> None:
+        """A file with one header gives output with exactly one header."""
+        posource = (
+            'msgid ""\n'
+            'msgstr ""\n'
+            '"Project-Id-Version: repro2129\\n"\n'
+            '"Content-Type: text/plain; charset=UTF-8\\n"\n'
+            '"Content-Transfer-Encoding: 8bit\\n"\n'
+            "\n"
+            'msgid "apple"\n'
+            'msgstr "maca"\n'
+            "\n"
+            'msgid "banana"\n'
+            'msgstr "banana"\n'
+        )
+        poresult = self.pogrep(posource, "apple", ["--search=msgid"])
+        assert poresult.count(b'msgid ""') == 1
+        assert self.header_count(poresult) == 1
+        header = po.pofile(poresult).parseheader()
+        assert header["Project-Id-Version"] == "repro2129"
+        assert b'msgid "apple"' in poresult
+        assert b'msgid "banana"' not in poresult
+
+    def test_single_header_invert_match(self) -> None:
+        """The inverted match also outputs exactly one header."""
+        posource = (
+            'msgid ""\n'
+            'msgstr ""\n'
+            '"Project-Id-Version: repro2129\\n"\n'
+            '"Content-Type: text/plain; charset=UTF-8\\n"\n'
+            '"Content-Transfer-Encoding: 8bit\\n"\n'
+            "\n"
+            'msgid "apple"\n'
+            'msgstr "maca"\n'
+            "\n"
+            'msgid "banana"\n'
+            'msgstr "banana"\n'
+        )
+        poresult = self.pogrep(posource, "apple", ["--search=msgid", "--invert-match"])
+        assert poresult.count(b'msgid ""') == 1
+        assert self.header_count(poresult) == 1
+        header = po.pofile(poresult).parseheader()
+        assert header["Project-Id-Version"] == "repro2129"
+        assert b'msgid "apple"' not in poresult
+        assert b'msgid "banana"' in poresult
+
     def test_unicode_normalise(self) -> None:
         """Check that we normalise unicode strings before comparing."""
         source_template = '# comment\n#: test.c\nmsgid "test"\nmsgstr "t%sst"\n'
