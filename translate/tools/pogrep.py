@@ -27,6 +27,7 @@ See: https://docs.translatehouse.org/projects/translate-toolkit/en/latest/comman
 for examples and usage instructions.
 """
 
+import copy
 import locale
 import re
 
@@ -347,8 +348,17 @@ class GrepFilter:
         by one through the backend's accessors (markfuzzy() and
         settypecomment()); each of those calls is constant time, so
         the copy stays linear in the number of flags.
+
+        The serialisation runs on a shallow copy of the old unit,
+        never on the unit itself: serialising a C-based PO unit
+        attaches it to the temporary store created for the
+        serialisation, which would detach the original header from
+        its own file (later edits would then invalidate the wrong
+        store's indexes). The copy shares the unit's backend state,
+        which serialisation only reads, so the serialised lines are
+        identical while the reattachment lands on the copy.
         """
-        for line in str(oldheader).splitlines():
+        for line in str(copy.copy(oldheader)).splitlines():
             if not line.startswith("#,"):
                 continue
             for flag in line.removeprefix("#,").split(","):

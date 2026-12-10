@@ -455,7 +455,65 @@ def run_pogrep_cli(tmp_path, usecpo):
     return outputfile.read_text(encoding="utf-8")
 
 
+FILTERFILE_IMMUTABILITY_SCRIPT = """
+import sys
+
+from translate.storage import factory
+from translate.tools import pogrep
+
+thefile = factory.getobject(sys.argv[1])
+header = thefile.header()
+assert header is not None
+thefile.findid(header.getid())
+assert thefile._indexes_ready
+grepfilter = pogrep.GrepFilter("Welcome", ["source"])
+result = grepfilter.filterfile(thefile)
+assert len(result.units) >= 1
+assert header._store is thefile, "filterfile detached the source header"
+header.source = header.source
+assert not thefile._indexes_ready, (
+    "editing the source header did not invalidate the source indexes"
+)
+print("source header still attached; indexes invalidated")
+"""
+
+
+def run_filterfile_immutability_check(tmp_path):
+    """
+    Run filterfile in a subprocess under USECPO=1 and check the input.
+
+    The C-based backend is selected through the USECPO environment
+    variable at import time, so the check has to run in a fresh
+    interpreter. Skips when libgettextpo is not available.
+    """
+    env = {**os.environ, "USECPO": "1"}
+    probe = subprocess.run(
+        [sys.executable, "-c", "from translate.storage import cpo"],
+        env=env,
+        capture_output=True,
+        check=False,
+    )
+    if probe.returncode != 0:
+        pytest.skip("libgettextpo is not available in this environment")
+    inputfile = tmp_path / "headed.po"
+    inputfile.write_text(HEADED_PO, encoding="utf-8")
+    scriptfile = tmp_path / "check_immutability.py"
+    scriptfile.write_text(FILTERFILE_IMMUTABILITY_SCRIPT, encoding="utf-8")
+    result = subprocess.run(
+        [sys.executable, str(scriptfile), str(inputfile)],
+        env=env,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr.decode("utf-8", "replace")
+    assert b"still attached" in result.stdout
+
+
 class TestPOGrepCBackends:
+    def test_cpo_filterfile_keeps_source_header_attached(self, tmp_path) -> None:
+        """Under USECPO=1 filterfile must not detach the source header."""
+        run_filterfile_immutability_check(tmp_path)
+
     def test_cpo_header_metadata_preserved(self, tmp_path) -> None:
         """Under USECPO=1 the single header keeps its flags and comments."""
         output = run_pogrep_cli(tmp_path, 1)
