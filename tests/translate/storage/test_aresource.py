@@ -545,6 +545,14 @@ class TestAndroidResourceUnit(test_monolingual.TestMonolingualUnit):
         self.__check_parse("test", r'<string name="test">\utest</string>')
         self.__check_parse("\u0230", r'<string name="test">\u0230</string>')
 
+    def test_parse_escaped_backslash_before_u(self) -> None:
+        self.__check_parse(r"\u0230", r'<string name="test">\\u0230</string>')
+        self.__check_parse("\\\u0230", r'<string name="test">\\\u0230</string>')
+        self.__check_parse(
+            "<b>\\u0230</b>",
+            r'<string name="test"><![CDATA[<b>\\u0230</b>]]></string>',
+        )
+
     def test_single_unescaped(self) -> None:
         string = "a b c d"
         xml = '<string name="teststring">a\nb\tc d</string>'
