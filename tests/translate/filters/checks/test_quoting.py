@@ -1,7 +1,5 @@
 """Tests for the quotation mark checks."""
 
-from pytest import mark
-
 from tests.translate.filters.checks.helpers import fails, passes
 from translate.filters import checks
 
@@ -110,7 +108,6 @@ def test_vietnamese_singlequoting() -> None:
     assert passes(vichecker.singlequoting, "Save `File'", "Lưu « Tập tin »")
 
 
-@mark.xfail(reason="Bug #3408")
 def test_persian_single_and_double_quote_fail_at_the_same_time() -> None:
     """Test Persian single and double quote failures in string with single quotes."""
     checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fa"))
@@ -155,19 +152,20 @@ def test_persian_quoting() -> None:
         'مشخصهٔ «coords» برچسب ‪<area shape="circle">‬ دارای «radius» منفی است.',
     )
 
-    # Single quotes with variables in source fails both single and double quote
-    # checks.
+    # Single quotes with variables in source fail the single quote check
+    # when the translation reuses single or double quotes instead of
+    # guillemets. They do not trigger the double quote check, since the
+    # source has no double quotes.
     assert fails(
         checker.singlequoting, "'%1$S' is not a directory", "'%1$S' یک شاخه نیست"
     )
-    # TODO the following should fail.
-    assert passes(
+    assert fails(
         checker.singlequoting, "'%1$S' is not a directory", '"%1$S" یک شاخه نیست'
     )
-    assert fails(
+    assert passes(
         checker.doublequoting, "'%1$S' is not a directory", "'%1$S' یک شاخه نیست"
     )
-    assert fails(
+    assert passes(
         checker.doublequoting, "'%1$S' is not a directory", '"%1$S" یک شاخه نیست'
     )
     # But works when using the right quoting in translation.

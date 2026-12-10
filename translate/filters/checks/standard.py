@@ -233,11 +233,27 @@ class StandardChecker(TranslationChecker):
         str1 = self.filterwordswithpunctuation(
             self.filteraccelerators(self.filtervariables(str1))
         )
+        # Keep the text before punctuation translation: for some
+        # languages punctranslate() turns single quotes into guillemets,
+        # which erases the difference between single and double quotes.
+        source = str1
         str1 = self.config.lang.punctranslate(str1)
 
         str2 = self.filterwordswithpunctuation(
             self.filteraccelerators(self.filtervariables(str2))
         )
+
+        if ("'" in source or "`" in source) and (
+            ("«" in str1 and "«" not in source) or ("»" in str1 and "»" not in source)
+        ):
+            # The single quotes in the source became guillemets, so a
+            # translation using double quotes instead has the same
+            # number of single quotes as the converted source (none)
+            # and the plain count below cannot spot the change. Compare
+            # the whole quoting family instead.
+            if helpers.countsmatch(str1, str2, ("'", "''", "\\'", '"', "«", "»")):
+                return True
+            raise FilterFailure("Different quotation marks")
 
         if helpers.countsmatch(str1, str2, ("'", "''", "\\'")):
             return True
@@ -255,10 +271,29 @@ class StandardChecker(TranslationChecker):
         """
         str1 = self.filteraccelerators(self.filtervariables(str1))
         str1 = self.filterxml(str1)
+        # Keep the text before punctuation translation: for some
+        # languages punctranslate() turns single quotes into guillemets,
+        # which erases the difference between single and double quotes.
+        source = str1
         str1 = self.config.lang.punctranslate(str1)
 
         str2 = self.filteraccelerators(self.filtervariables(str2))
         str2 = self.filterxml(str2)
+
+        if (
+            '"' not in source
+            and "“" not in source
+            and "”" not in source
+            and (
+                ("«" in str1 and "«" not in source)
+                or ("»" in str1 and "»" not in source)
+            )
+        ):
+            # The source has no double quotes, so the guillemets in the
+            # converted source came from single quotes. Those are not
+            # double quoting: singlequoting() is the check that judges
+            # them, so there is nothing for this check to fail here.
+            return True
 
         if helpers.countsmatch(str1, str2, ('"', '""', '\\"', "«", "»", "“", "”")):
             return True
