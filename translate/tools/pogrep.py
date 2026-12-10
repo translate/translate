@@ -233,20 +233,25 @@ class GrepFilter:
         thenewfile = type(thefile)()
         thenewfile.setsourcelanguage(thefile.sourcelanguage)
         thenewfile.settargetlanguage(thefile.targetlanguage)
+        if isinstance(thenewfile, poheader):
+            # Create the header before adding any matched unit: some
+            # stores append a recreated header instead of inserting it
+            # first (PoXliffFile._insert_header() uses addunit()), and
+            # poheader.header() only looks at the first unit, so a
+            # header created after the matched units would not be
+            # found back and its fields would be lost.
+            newheader = thenewfile.updateheader(add=True, **thefile.parseheader())
+            oldheader = thefile.header()
+            if oldheader is not None and newheader is not None:
+                self.copy_header_metadata(oldheader, newheader)
         for unit in thefile.units:
             if unit.isheader() and isinstance(thenewfile, poheader):
-                # Skip the header unit: it is recreated below from the
+                # Skip the header unit: it is recreated above from the
                 # source file's parsed header. Copying it as well would
                 # leave the output with two headers.
                 continue
             if self.filterunit(unit):
                 thenewfile.addunit(unit)
-
-        if isinstance(thenewfile, poheader):
-            newheader = thenewfile.updateheader(add=True, **thefile.parseheader())
-            oldheader = thefile.header()
-            if oldheader is not None and newheader is not None:
-                self.copy_header_metadata(oldheader, newheader)
         return thenewfile
 
     @staticmethod
@@ -261,7 +266,10 @@ class GrepFilter:
         lists are copied verbatim where the units expose them:
         getnotes()/addnote() rewrites lines that do not follow the
         canonical "# "/"#. " spacing, which would corrupt a comment
-        such as "#.nospace".
+        such as "#.nospace". Units that do not expose the lists (such
+        as the C-based PO unit) are served through the accessors every
+        unit provides instead: the note and location accessors and
+        the prev_source/prev_context properties.
         """
         for attr in (
             "othercomments",
@@ -282,7 +290,25 @@ class GrepFilter:
                 notes = oldheader.getnotes(origin)
                 if notes:
                     newheader.addnote(notes, origin)
+        if getattr(newheader, "sourcecomments", None) is None:
+            locations = newheader.getlocations()
+            for location in oldheader.getlocations():
+                if location not in locations:
+                    newheader.addlocation(location)
+        if getattr(newheader, "prev_msgid", None) is None:
+            # Units without the previous-msgid lists (the C-based PO
+            # unit, the legacy fpo unit) expose the same values
+            # through the prev_source/prev_context properties.
+            prev_source = getattr(oldheader, "prev_source", None)
+            if prev_source:
+                newheader.prev_source = prev_source
+            prev_context = getattr(oldheader, "prev_context", "")
+            if prev_context and not getattr(newheader, "prev_context", ""):
+                newheader.prev_context = prev_context
         if hasattr(newheader, "settypecomment"):
+            if getattr(newheader, "typecomments", None) is None:
+                GrepFilter.copy_header_flags_native(oldheader, newheader)
+                return
             flags = set()
             for line in getattr(oldheader, "typecomments", []):
                 for flag in line.removeprefix("#,").split(","):
@@ -307,6 +333,34 @@ class GrepFilter:
                 newheader.typecomments = [f"#, {', '.join(sorted_flags)}{newline}"]
                 if hasattr(newheader, "_typecomments_cache"):
                     newheader._typecomments_cache = sorted_flags
+
+    @staticmethod
+    def copy_header_flags_native(oldheader, newheader) -> None:
+        """
+        Copy the flags of a header unit that has no typecomments list.
+
+        Such units (the C-based PO unit) keep their flags inside the
+        backend: the fuzzy state is only visible through isfuzzy(),
+        and hastypecomment() cannot report the negative
+        "no-...-format" flags at all. The flags are therefore read
+        from the old unit's own serialised "#," lines and applied one
+        by one through the backend's accessors (markfuzzy() and
+        settypecomment()); each of those calls is constant time, so
+        the copy stays linear in the number of flags.
+        """
+        for line in str(oldheader).splitlines():
+            if not line.startswith("#,"):
+                continue
+            for flag in line.removeprefix("#,").split(","):
+                flag = flag.strip()
+                if not flag:
+                    continue
+                if flag == "fuzzy":
+                    newheader.markfuzzy(True)
+                elif flag.startswith("no-") and flag.endswith("-format"):
+                    newheader.settypecomment(flag.removeprefix("no-"), False)
+                else:
+                    newheader.settypecomment(flag, True)
 
     def getmatches(self, units):
         if not self.searchstring:
