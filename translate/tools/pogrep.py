@@ -243,8 +243,70 @@ class GrepFilter:
                 thenewfile.addunit(unit)
 
         if isinstance(thenewfile, poheader):
-            thenewfile.updateheader(add=True, **thefile.parseheader())
+            newheader = thenewfile.updateheader(add=True, **thefile.parseheader())
+            oldheader = thefile.header()
+            if oldheader is not None and newheader is not None:
+                self.copy_header_metadata(oldheader, newheader)
         return thenewfile
+
+    @staticmethod
+    def copy_header_metadata(oldheader, newheader) -> None:
+        """
+        Copy the comments and flags of the original header unit.
+
+        updateheader() only carries the header fields, so the comments
+        (translator, extracted and source references), the previous
+        msgid values and the flags of the source header have to be
+        transferred separately, or they would be lost. The comment
+        lists are copied verbatim where the units expose them:
+        getnotes()/addnote() rewrites lines that do not follow the
+        canonical "# "/"#. " spacing, which would corrupt a comment
+        such as "#.nospace".
+        """
+        for attr in (
+            "othercomments",
+            "automaticcomments",
+            "sourcecomments",
+            "prev_msgctxt",
+            "prev_msgid",
+            "prev_msgid_plural",
+        ):
+            values = getattr(oldheader, attr, None)
+            target = getattr(newheader, attr, None)
+            if values and target is not None:
+                target.extend(values)
+        if getattr(newheader, "othercomments", None) is None:
+            # Units without comment lists (such as the C-based PO
+            # unit) still expose the note accessors.
+            for origin in ("translator", "programmer"):
+                notes = oldheader.getnotes(origin)
+                if notes:
+                    newheader.addnote(notes, origin)
+        if hasattr(newheader, "settypecomment"):
+            flags = set()
+            for line in getattr(oldheader, "typecomments", []):
+                for flag in line.removeprefix("#,").split(","):
+                    flag = flag.strip()
+                    if flag:
+                        flags.add(flag)
+            if flags:
+                # settypecomment() resorts and rebuilds the whole flag
+                # list on every call, so calling it once per flag costs
+                # quadratic time in the number of flags. Build the final
+                # list in one pass instead: the flags already present on
+                # the new header merged with the copied ones, sorted and
+                # without duplicates, exactly as the repeated
+                # settypecomment() calls would leave it.
+                for line in getattr(newheader, "typecomments", []):
+                    for flag in line.split(","):
+                        flag = flag.strip()
+                        if flag and flag != "#":
+                            flags.add(flag)
+                sorted_flags = sorted(flags)
+                newline = getattr(newheader, "newline", "\n")
+                newheader.typecomments = [f"#, {', '.join(sorted_flags)}{newline}"]
+                if hasattr(newheader, "_typecomments_cache"):
+                    newheader._typecomments_cache = sorted_flags
 
     def getmatches(self, units):
         if not self.searchstring:
