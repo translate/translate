@@ -204,3 +204,35 @@ def test_persian_quoting() -> None:
         "Request the version of a user's client.",
         "درخواست نسخه کلاینت کاربر.",
     )
+
+
+def test_persian_mixed_guillemet_and_single_quotes() -> None:
+    """Test Persian quoting when the source already contains guillemets."""
+    checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fa"))
+
+    # The source mixes existing guillemets with single quotes. The single
+    # quotes still have to become guillemets in the translation: using
+    # double quotes instead fails the single quote check.
+    assert fails(
+        checker.singlequoting,
+        "Use «existing» and 'single'",
+        'Use «existing» and "single"',
+    )
+    assert passes(
+        checker.singlequoting,
+        "Use «existing» and 'single'",
+        "Use «existing» and «single»",
+    )
+
+    # The source has no double quotes, so neither target triggers the
+    # double quote check.
+    assert passes(
+        checker.doublequoting,
+        "Use «existing» and 'single'",
+        "Use «existing» and «single»",
+    )
+    assert passes(
+        checker.doublequoting,
+        "Use «existing» and 'single'",
+        "Use «existing» and 'single'",
+    )

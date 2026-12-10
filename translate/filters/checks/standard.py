@@ -244,7 +244,7 @@ class StandardChecker(TranslationChecker):
         )
 
         if ("'" in source or "`" in source) and (
-            ("«" in str1 and "«" not in source) or ("»" in str1 and "»" not in source)
+            str1.count("«") > source.count("«") or str1.count("»") > source.count("»")
         ):
             # The single quotes in the source became guillemets, so a
             # translation using double quotes instead has the same
@@ -285,8 +285,8 @@ class StandardChecker(TranslationChecker):
             and "“" not in source
             and "”" not in source
             and (
-                ("«" in str1 and "«" not in source)
-                or ("»" in str1 and "»" not in source)
+                str1.count("«") > source.count("«")
+                or str1.count("»") > source.count("»")
             )
         ):
             # The source has no double quotes, so the guillemets in the
