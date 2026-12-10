@@ -201,6 +201,33 @@ class TestPOGrep:
         assert b'msgid "apple"' not in poresult
         assert b'msgid "banana"' in poresult
 
+    def test_single_header_preserves_comments_and_flags(self) -> None:
+        """The single output header keeps the original comments and flags."""
+        posource = (
+            "# Translator note about this file\n"
+            "#. Extracted comment on the header\n"
+            "#, fuzzy\n"
+            'msgid ""\n'
+            'msgstr ""\n'
+            '"Project-Id-Version: repro2129\\n"\n'
+            '"Content-Type: text/plain; charset=UTF-8\\n"\n'
+            '"Content-Transfer-Encoding: 8bit\\n"\n'
+            "\n"
+            'msgid "apple"\n'
+            'msgstr "maca"\n'
+            "\n"
+            'msgid "banana"\n'
+            'msgstr "banana"\n'
+        )
+        poresult = self.pogrep(posource, "apple", ["--search=msgid"])
+        assert poresult.count(b'msgid ""') == 1
+        assert self.header_count(poresult) == 1
+        assert b"# Translator note about this file" in poresult
+        assert b"#. Extracted comment on the header" in poresult
+        resultfile = po.pofile(poresult)
+        assert resultfile.parseheader()["Project-Id-Version"] == "repro2129"
+        assert resultfile.header().isfuzzy()
+
     def test_unicode_normalise(self) -> None:
         """Check that we normalise unicode strings before comparing."""
         source_template = '# comment\n#: test.c\nmsgid "test"\nmsgstr "t%sst"\n'
