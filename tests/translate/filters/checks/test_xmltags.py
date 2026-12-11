@@ -7,7 +7,8 @@ from translate.filters import checks
 
 
 def test_xmltags_unclosed_attribute_quote() -> None:
-    """A tag whose attribute quote is never closed is still a tag.
+    """
+    A tag whose attribute quote is never closed is still a tag.
 
     It is matched up to the first '>' (see tags.py), so dropping it
     or adding it is reported instead of the tag becoming invisible.

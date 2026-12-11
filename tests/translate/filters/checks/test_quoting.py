@@ -312,7 +312,8 @@ def test_quoting_ignores_gt_inside_xml_attribute_values() -> None:
 
 
 def test_quoting_with_curly_and_nested_quotes() -> None:
-    """Translations may render converted quotes with typographic marks.
+    """
+    Translations may render converted quotes with typographic marks.
 
     punctranslate() turns paired ', " and “” into «», so the single
     quote check must accept a converted pair rendered with curly
@@ -335,7 +336,7 @@ def test_quoting_with_curly_and_nested_quotes() -> None:
     assert passes(
         frchecker.singlequoting,
         "'He said \"hi\" loudly'",
-        "« He said \"hi\" loudly »",
+        '« He said "hi" loudly »',
     )
     assert passes(frchecker.singlequoting, "'a' and 'b'", "« a » et ‘b’")
 
@@ -348,7 +349,8 @@ def test_quoting_with_curly_and_nested_quotes() -> None:
 
 
 def test_singlequoting_ignores_attribute_apostrophes() -> None:
-    """An apostrophe delimiting an attribute value is not a quotation mark.
+    """
+    An apostrophe delimiting an attribute value is not a quotation mark.
 
     In these units (from the DTD tests) the double quotes are text
     and the single quotes only delimit an attribute; a faithful
@@ -379,7 +381,8 @@ def test_singlequoting_ignores_attribute_apostrophes() -> None:
 
 
 def test_quoting_with_unclosed_attribute_quote() -> None:
-    """A tag whose attribute quote is never closed stays markup.
+    """
+    A tag whose attribute quote is never closed stays markup.
 
     Such a tag is matched up to the first '>' (see tags.py), so its
     stray quote is not counted as a quotation mark.

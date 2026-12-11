@@ -68,7 +68,7 @@ curlyapostrophe_re = re.compile(r"(?<=\w)’(?=\w)")
 # Quotation marks other than the ASCII single quote. punctranslate()
 # turns paired ', " and “” into «» for some languages, so these are
 # the marks a translation may use to render a converted pair.
-quotationmarks = "\"“”‘’«»"
+quotationmarks = '"“”‘’«»'
 
 
 def guillemets_created(before: str, after: str) -> bool:
