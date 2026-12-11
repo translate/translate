@@ -286,7 +286,9 @@ class ConvertOptionParser(optrecurse.RecursiveOptionParser):
         else:
             timecheck_output_path = fulloutputpath
 
-        if options.timestamp and _output_is_newer(fullinputpath, timecheck_output_path):
+        if options.timestamp and _output_is_newer(
+            fullinputpath, timecheck_output_path, fulltemplatepath
+        ):
             return False
 
         return super().processfile(
@@ -590,7 +592,9 @@ class ArchiveConvertOptionParser(ConvertOptionParser):
         self, fileprocessor, options, fullinputpath, fulloutputpath, fulltemplatepath
     ):
         """Run an individual conversion."""
-        if options.timestamp and _output_is_newer(fullinputpath, fulloutputpath):
+        if options.timestamp and _output_is_newer(
+            fullinputpath, fulloutputpath, fulltemplatepath
+        ):
             return False
 
         if self.isarchive(options.output, "output"):
@@ -612,9 +616,9 @@ class ArchiveConvertOptionParser(ConvertOptionParser):
         )
 
 
-def _output_is_newer(input_path, output_path):
+def _output_is_newer(input_path, output_path, template_path=None):
     """
-    Check if input_path was not modified since output_path was generated,
+    Check if the input and template were unmodified since the output was generated,
     used to avoid needless regeneration of output.
     """
     if not input_path or not output_path:
@@ -626,7 +630,11 @@ def _output_is_newer(input_path, output_path):
     input_mtime = os.path.getmtime(input_path)
     output_mtime = os.path.getmtime(output_path)
 
-    return output_mtime > input_mtime
+    if output_mtime <= input_mtime:
+        return False
+    return not template_path or (
+        os.path.exists(template_path) and output_mtime > os.path.getmtime(template_path)
+    )
 
 
 def should_output_store(store, threshold):
