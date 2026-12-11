@@ -266,7 +266,9 @@ class TestMatch:
         """A duck-typed comparer can define similarity on the instance, not the class."""
 
         class Holder:
-            pass
+            match_info: dict[str, dict[str, int]]
+            MAX_LEN: int
+            similarity: object
 
         comparer = Holder()
         comparer.match_info = {}
