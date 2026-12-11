@@ -931,6 +931,33 @@ key=value
             propunit.target = value
             assert bytes(propfile).decode() == expected
 
+    @mark.parametrize("personality", ["java", "mozilla", "gaia"])
+    def test_leading_nbsp_in_value_is_kept(self, personality) -> None:
+        r"""
+        Only space, tab and form feed are skipped before a value.
+
+        A leading no-break space belongs to the value, so it has to survive a
+        write and parse round trip.
+        """
+        for value in ("\u00a0", "\u00a0abc", "\u2003abc"):
+            propfile = properties.propfile(personality=personality)
+            unit = propfile.addsourceunit(value)
+            unit.name = "key"
+            reparsed = properties.propfile(personality=personality)
+            reparsed.parse(bytes(propfile))
+            assert reparsed.units[0].source == value
+
+        # Plain whitespace in front of the value is still removed
+        encoding = "iso-8859-1" if personality == "java" else "utf-8"
+        propfile = self.propparse(
+            "key = \t \u00a0abc".encode(encoding), personality=personality
+        )
+        assert propfile.units[0].source == "\u00a0abc"
+
+    def test_leading_nbsp_on_continuation_line_is_kept(self) -> None:
+        propfile = self.propparse("key=first\\\n \t\u00a0second", personality="mozilla")
+        assert propfile.units[0].source == "first\u00a0second"
+
     def test_key_value_delimiters_simple(self) -> None:
         """
         Test that we can handle colon, equals and space delimiter

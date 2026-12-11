@@ -223,6 +223,11 @@ def get_comment_end(line: str) -> str | None:
     return None
 
 
+# Characters that Java skips in front of a value. str.lstrip() without arguments
+# would also remove no-break spaces and other Unicode whitespace that belong to the value.
+_VALUE_LEADING_WHITESPACE = " \t\f"
+
+
 def _key_strip(key: str) -> str:
     """
     Cleanup whitespace found around a key.
@@ -335,7 +340,7 @@ class Dialect:
     @staticmethod
     def value_strip(value: str) -> str:
         """Strip unneeded characters from the value."""
-        return value.lstrip()
+        return value.lstrip(_VALUE_LEADING_WHITESPACE)
 
     @staticmethod
     def is_line_continuation(line: str) -> bool:
@@ -1517,7 +1522,7 @@ class propfile(base.TranslationStore):
 
         state.unit.name = self.personality.key_strip(line[:delimiter_pos])
         value_part = line[delimiter_pos + 1 :]
-        stripped_value = value_part.lstrip()
+        stripped_value = value_part.lstrip(_VALUE_LEADING_WHITESPACE)
         if self.personality.is_line_continuation(stripped_value):
             state.in_multiline_value = True
             state.unit.value = self.personality.strip_line_continuation(stripped_value)
@@ -1529,7 +1534,7 @@ class propfile(base.TranslationStore):
     def _append_multiline_value(
         self, state: _ParseState, line: str, linenum: int
     ) -> None:
-        state.unit.value += line.lstrip()
+        state.unit.value += line.lstrip(_VALUE_LEADING_WHITESPACE)
         state.in_multiline_value = self.personality.is_line_continuation(
             state.unit.value
         )
