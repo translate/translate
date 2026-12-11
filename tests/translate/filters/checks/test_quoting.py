@@ -188,8 +188,10 @@ def test_persian_quoting() -> None:
     assert passes(
         checker.doublequoting, "Can't find property '%S'", "خاصیت '%S' یافت نشد"
     )
-    # TODO the following should pass.
-    assert fails(
+    # The contraction apostrophe in "Can't" used to confuse the
+    # guillemet pairing, so the guard never fired and this failed.
+    # Judging the guard on the apostrophe-filtered text fixes it.
+    assert passes(
         checker.doublequoting, "Can't find property '%S'", "خاصیت «%S» یافت نشد"
     )
 
@@ -235,4 +237,42 @@ def test_persian_mixed_guillemet_and_single_quotes() -> None:
         checker.doublequoting,
         "Use «existing» and 'single'",
         "Use «existing» and 'single'",
+    )
+
+
+def test_persian_singlequoting_ignores_xml_attribute_quotes() -> None:
+    """XML attribute quotes must not trip the guillemet comparison."""
+    checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fa"))
+
+    # xml:lang="en" may legitimately be dropped (see common_ignoretags):
+    # its double quotes are markup, not quotation marks.
+    assert passes(
+        checker.singlequoting,
+        "Use 'file' <span xml:lang=\"en\">help</span>",
+        "Use «file» <span>help</span>",
+    )
+    assert passes(
+        checker.singlequoting,
+        "Use 'file' <span xml:lang=\"en\">help</span>",
+        "Use «file» <span xml:lang=\"en\">help</span>",
+    )
+
+
+def test_persian_doublequoting_contraction_apostrophes() -> None:
+    """Contraction apostrophes must not mask omitted guillemets."""
+    checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fa"))
+
+    # The source's real guillemets are gone from the target: this must
+    # fail, even though punctranslate() turns the contraction
+    # apostrophes into extra guillemets.
+    assert fails(
+        checker.doublequoting,
+        "It's the user's «file».",
+        "این پرونده است.",
+    )
+    # And the guillemet guard must still fire for genuine single quotes.
+    assert passes(
+        checker.doublequoting,
+        "Use 'file'",
+        "Use «file»",
     )

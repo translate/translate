@@ -250,8 +250,15 @@ class StandardChecker(TranslationChecker):
             # translation using double quotes instead has the same
             # number of single quotes as the converted source (none)
             # and the plain count below cannot spot the change. Compare
-            # the whole quoting family instead.
-            if helpers.countsmatch(str1, str2, ("'", "''", "\\'", '"', "«", "»")):
+            # the whole quoting family instead. Strip markup first:
+            # double quotes inside XML attributes (e.g. xml:lang="en",
+            # which may legitimately be added or removed) are not
+            # quotation marks.
+            if helpers.countsmatch(
+                self.filterxml(str1),
+                self.filterxml(str2),
+                ("'", "''", "\\'", '"', "«", "»"),
+            ):
                 return True
             raise FilterFailure("Different quotation marks")
 
@@ -280,13 +287,20 @@ class StandardChecker(TranslationChecker):
         str2 = self.filteraccelerators(self.filtervariables(str2))
         str2 = self.filterxml(str2)
 
+        # Judge the bypass on the same apostrophe-filtered text that
+        # singlequoting() uses: punctranslate() turns contraction
+        # apostrophes (It's, user's) into guillemets, and counting
+        # those would let a translation that drops the real guillemets
+        # slip past this check.
+        guard_source = self.filterwordswithpunctuation(source)
+        guard_str1 = self.config.lang.punctranslate(guard_source)
         if (
             '"' not in source
             and "“" not in source
             and "”" not in source
             and (
-                str1.count("«") > source.count("«")
-                or str1.count("»") > source.count("»")
+                guard_str1.count("«") > guard_source.count("«")
+                or guard_str1.count("»") > guard_source.count("»")
             )
         ):
             # The source has no double quotes, so the guillemets in the
