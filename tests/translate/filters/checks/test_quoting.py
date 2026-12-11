@@ -254,7 +254,7 @@ def test_persian_singlequoting_ignores_xml_attribute_quotes() -> None:
     assert passes(
         checker.singlequoting,
         "Use 'file' <span xml:lang=\"en\">help</span>",
-        "Use «file» <span xml:lang=\"en\">help</span>",
+        'Use «file» <span xml:lang="en">help</span>',
     )
 
 
