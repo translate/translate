@@ -441,7 +441,7 @@ def test_doublequoting_comment_and_plain_text() -> None:
 
 
 def test_singlequoting_escaped_apostrophes_in_guillemet_branch() -> None:
-    """
+    r"""
     Escaped apostrophes keep their accounting when quotes convert.
 
     Punctuation translation leaves \\' untouched, so a translation
