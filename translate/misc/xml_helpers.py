@@ -408,7 +408,10 @@ def reindent(
         is_leave = tag_name in leaves or (
             inline_tags is not None
             and len(elem)
-            and any(elem.find(tag) is not None for tag in inline_tags)
+            and any(
+                elem.find(tag if tag.startswith("{") else f"{{*}}{tag}") is not None
+                for tag in inline_tags
+            )
         )
 
         if (

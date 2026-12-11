@@ -38,7 +38,7 @@ from lxml import etree
 
 from translate.lang import data
 from translate.misc.multistring import multistring
-from translate.misc.xml_helpers import safely_set_text, valid_chars_only
+from translate.misc.xml_helpers import namespaced, safely_set_text, valid_chars_only
 from translate.storage import lisa
 from translate.storage.placeables import general
 from translate.storage.workflow import StateEnum as state
@@ -82,33 +82,51 @@ OUTPUT_TRANS = str.maketrans(
 )
 
 
-# Qt represents these controls with <byte> because they cannot occur in XML text.
-BYTE_CONTROLS = re.compile(r"([\x01-\x08\x0b\x0c\x0e-\x1f])")
+# XML 1.0 cannot represent these UTF-16 code units as character data.
+BYTE_CHARACTERS = re.compile(r"([\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff])")
+# XPath returns the text nodes and inline bytes in document order, including
+# those inside plural forms when comparing whole translation nodes.
+BYTE_TEXT = etree.XPath(
+    ".//text() | .//*[local-name() = 'byte' and namespace-uri() = $namespace]",
+    smart_strings=False,
+)
 
 
-def _read_text(node):
-    if not len(node) or node.find("byte") is None:
-        return node.text
+def _text_with_bytes(node):
     # Qt reads each byte value into a QChar, a single UTF-16 code unit.
-    content = bytearray((node.text or "").encode("utf-16-le"))
-    for child in node:
-        if child.tag == "byte":
-            value = child.get("value", "")
+    content = bytearray()
+    for part in BYTE_TEXT(node, namespace=etree.QName(node).namespace or ""):
+        if isinstance(part, str):
+            content.extend(part.encode("utf-16-le"))
+        else:
+            value = part.get("value", "")
             try:
                 number = int(value[1:], 16) if value.startswith("x") else int(value)
             except ValueError:
-                number = 0
+                continue
             if 0 < number <= 0xFFFFFFFF:
                 content.extend((number & 0xFFFF).to_bytes(2, "little"))
-        content.extend((child.tail or "").encode("utf-16-le"))
     return content.decode("utf-16-le", errors="surrogatepass")
 
 
+def _read_text(node):
+    if (
+        len(node)
+        and node.find(namespaced(etree.QName(node).namespace, "byte")) is not None
+    ):
+        return _text_with_bytes(node)
+    return node.text
+
+
 def _write_text(node, text):
-    parts = BYTE_CONTROLS.split(text) if text else [text]
+    parts = BYTE_CHARACTERS.split(text) if text else [text]
     safely_set_text(node, parts[0])
-    for control, tail in zip(parts[1::2], parts[2::2], strict=True):
-        byte = etree.SubElement(node, "byte", value=f"x{ord(control):x}")
+    for character, tail in zip(parts[1::2], parts[2::2], strict=True):
+        # Qt ignores value="0" but reads a nonzero value through a 16-bit QChar.
+        value = ord(character) or 0x10000
+        byte = etree.SubElement(
+            node, namespaced(etree.QName(node).namespace, "byte"), value=f"x{value:x}"
+        )
         byte.tail = valid_chars_only(tail)
 
 
@@ -145,6 +163,17 @@ class tsunit(lisa.LISAunit):
     _context = None
     _locations = None
 
+    def __eq__(self, other):
+        # The XML string value alone does not retain plural form boundaries.
+        if (
+            isinstance(other, tsunit)
+            and self.hasplural()
+            and other.hasplural()
+            and self._plural_targets() != other._plural_targets()
+        ):
+            return False
+        return super().__eq__(other)
+
     def createlanguageNode(self, lang, text, purpose):  # ty:ignore[incompatible-method-override]
         """Returns an xml Element setup with given parameters."""
         assert purpose
@@ -173,8 +202,11 @@ class tsunit(lisa.LISAunit):
         ]
 
     def getNodeText(self, languageNode, xml_space="preserve"):
-        if languageNode is not None and languageNode.find("byte") is not None:
-            return _read_text(languageNode)
+        if (
+            languageNode is not None
+            and languageNode.find(f".//{self.namespaced('byte')}") is not None
+        ):
+            return _text_with_bytes(languageNode)
         return super().getNodeText(languageNode, xml_space)
 
     @lisa.LISAunit.source.getter
@@ -187,13 +219,15 @@ class tsunit(lisa.LISAunit):
             return multistring([text])
         return text
 
+    def _plural_targets(self):
+        nodes = self._gettargetnode().iterfind(self.namespaced("numerusform"))
+        return [_read_text(node) or "" for node in nodes]
+
     @property
     def target(self):
-        targetnode = self._gettargetnode()
         if self.hasplural():
-            numerus_nodes = targetnode.findall(self.namespaced("numerusform"))
-            return multistring([_read_text(node) or "" for node in numerus_nodes])
-        return _read_text(targetnode) or ""
+            return multistring(self._plural_targets())
+        return _read_text(self._gettargetnode()) or ""
 
     @target.setter
     def target(self, target) -> None:

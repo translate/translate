@@ -182,24 +182,28 @@ class TestTSfile(test_base.TestTranslationStore):
         print(bytes(tsfile))
         assert newfile.findunit("Concept").target == "Konsep"
 
-    def test_inline_bytes(self) -> None:
+    @pytest.mark.parametrize("namespace", ["", ' xmlns="urn:catalog"'])
+    def test_inline_bytes(self, namespace: str) -> None:
         store = ts.tsfile.parsestring(
-            '<TS version="2.1"><context><name>Print</name><message>'
+            f'<TS version="2.1"{namespace}><context><name>Print</name><message>'
             '<source>Page<byte value="32"/>break</source>'
-            '<translation>Page<byte value="xc"/>suivante</translation>'
+            '<translation> <byte value="xc"/> </translation>'
             "</message></context></TS>"
         )
         unit = store.units[0]
         assert unit.source == "Page break"
-        assert unit.target == "Page\fsuivante"
+        assert unit.target == " \f "
+        original = bytes(store)
+        assert ts.tsfile.parsestring(original).units[0].target == " \f "
         assert store.findunit("Page break") is unit
 
         unit.source = "Page break"
-        assert b'<source>Page<byte value="32"/>break</source>' in bytes(store)
+        assert bytes(store) == original
 
         # Removing the encoded space must replace the old inline element.
         unit.source = "Pagebreak"
         unit.target = "\f Next \f"
+        assert unit.target == "\f Next \f"
         result = ts.tsfile.parsestring(bytes(store)).units[0]
         assert result.source == "Pagebreak"
         assert result.target == "\f Next \f"
@@ -215,11 +219,63 @@ class TestTSfile(test_base.TestTranslationStore):
         unit = store.units[0]
         assert unit.source == ["%n pages"]
         assert unit.target == ["One\fpage", "Many pages"]
+        assert ts.tsfile.parsestring(bytes(store)).units[0].target == unit.target
         unit.source = "%n\fpages"
         unit.target = ["\f", "%n\f \fpages"]
         result = ts.tsfile.parsestring(bytes(store)).units[0]
         assert result.source == ["%n\fpages"]
         assert result.target == ["\f", "%n\f \fpages"]
+
+    @pytest.mark.parametrize(
+        ("first_forms", "second_forms"),
+        [
+            (("one", 'a<byte value="xc"/>b'), ("one", "ab")),
+            (('a<byte value="xc"/>', "b"), ("a", '<byte value="xc"/>b')),
+        ],
+    )
+    def test_remove_plural_unit_with_inline_byte(
+        self, first_forms, second_forms
+    ) -> None:
+        def message(forms) -> str:
+            return (
+                '<message numerus="yes"><source>%n items</source><translation>'
+                f"<numerusform>{forms[0]}</numerusform><numerusform>{forms[1]}</numerusform>"
+                "</translation></message>"
+            )
+
+        store = ts.tsfile.parsestring(
+            '<TS version="2.1"><context><name>Print</name>'
+            + message(first_forms)
+            + message(second_forms)
+            + "</context></TS>"
+        )
+        first = store.units[0]
+        second = store.units[1]
+        assert first != second
+        store.removeunit(second)
+        assert store.units[0] is first
+        assert ts.tsfile.parsestring(bytes(store)).units[0].target == first.target
+
+    @pytest.mark.parametrize(
+        ("encoded", "character"),
+        [
+            ("xfffe", "\ufffe"),
+            ("65535", "\uffff"),
+            ("xd800", "\ud800"),
+            ("xdfff", "\udfff"),
+            ("x10000", "\x00"),
+        ],
+    )
+    def test_edit_xml_forbidden_byte(self, encoded: str, character: str) -> None:
+        store = ts.tsfile.parsestring(
+            '<TS version="2.1"><context><name>Print</name><message><source>Note</source>'
+            f'<translation>A<byte value="{encoded}"/>B</translation>'
+            "</message></context></TS>"
+        )
+        unit = store.units[0]
+        assert unit.target == f"A{character}B"
+        unit.target += "!"
+        assert ts.tsfile.parsestring(bytes(store)).units[0].target == f"A{character}B!"
 
     def test_utf16_byte_pair(self) -> None:
         store = ts.tsfile.parsestring(

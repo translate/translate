@@ -37,7 +37,8 @@ support the following:
 * Notes: comment, extracomment, translatorcomment (last two since Toolkit
   1.6.0)
 * Plurals: numerusform
-* Inline ``byte`` elements in message sources, translations, and plural forms
+* Inline ``byte`` elements in message sources, translations, and plural forms.
+  Editing a translation preserves characters that XML cannot store as text.
 
 .. _ts#todo:
 
