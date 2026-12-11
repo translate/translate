@@ -32,11 +32,13 @@ both.
 `2 <https://doc.qt.io/qt-5/qstring.html#arg-2>`_
 """
 
+import re
+
 from lxml import etree
 
 from translate.lang import data
 from translate.misc.multistring import multistring
-from translate.misc.xml_helpers import safely_set_text
+from translate.misc.xml_helpers import safely_set_text, valid_chars_only
 from translate.storage import lisa
 from translate.storage.placeables import general
 from translate.storage.workflow import StateEnum as state
@@ -78,6 +80,36 @@ OUTPUT_TRANS = str.maketrans(
         "\u3000": "&#x3000;",
     }
 )
+
+
+# Qt represents these controls with <byte> because they cannot occur in XML text.
+BYTE_CONTROLS = re.compile(r"([\x01-\x08\x0b\x0c\x0e-\x1f])")
+
+
+def _read_text(node):
+    if not len(node) or node.find("byte") is None:
+        return node.text
+    # Qt reads each byte value into a QChar, a single UTF-16 code unit.
+    content = bytearray((node.text or "").encode("utf-16-le"))
+    for child in node:
+        if child.tag == "byte":
+            value = child.get("value", "")
+            try:
+                number = int(value[1:], 16) if value.startswith("x") else int(value)
+            except ValueError:
+                number = 0
+            if 0 < number <= 0xFFFFFFFF:
+                content.extend((number & 0xFFFF).to_bytes(2, "little"))
+        content.extend((child.tail or "").encode("utf-16-le"))
+    return content.decode("utf-16-le", errors="surrogatepass")
+
+
+def _write_text(node, text):
+    parts = BYTE_CONTROLS.split(text) if text else [text]
+    safely_set_text(node, parts[0])
+    for control, tail in zip(parts[1::2], parts[2::2], strict=True):
+        byte = etree.SubElement(node, "byte", value=f"x{ord(control):x}")
+        byte.tail = valid_chars_only(tail)
 
 
 class tsunit(lisa.LISAunit):
@@ -122,7 +154,7 @@ class tsunit(lisa.LISAunit):
         # TODO: check language
         # lisa.setXMLlang(langset, lang)
 
-        safely_set_text(langset, text)
+        _write_text(langset, text)
         return langset
 
     def _getsourcenode(self):
@@ -140,13 +172,17 @@ class tsunit(lisa.LISAunit):
             n for n in [self._getsourcenode(), self._gettargetnode()] if n is not None
         ]
 
+    def getNodeText(self, languageNode, xml_space="preserve"):
+        if languageNode is not None and languageNode.find("byte") is not None:
+            return _read_text(languageNode)
+        return super().getNodeText(languageNode, xml_space)
+
     @lisa.LISAunit.source.getter
     def source(self):
         sourcenode = self._getsourcenode()
         if sourcenode is None:
             return None
-        # TODO: support <byte>. See bug 528.
-        text = sourcenode.text
+        text = _read_text(sourcenode)
         if self.hasplural():
             return multistring([text])
         return text
@@ -156,8 +192,8 @@ class tsunit(lisa.LISAunit):
         targetnode = self._gettargetnode()
         if self.hasplural():
             numerus_nodes = targetnode.findall(self.namespaced("numerusform"))
-            return multistring([node.text or "" for node in numerus_nodes])
-        return targetnode.text or ""
+            return multistring([_read_text(node) or "" for node in numerus_nodes])
+        return _read_text(targetnode) or ""
 
     @target.setter
     def target(self, target) -> None:
@@ -186,9 +222,9 @@ class tsunit(lisa.LISAunit):
             self.xmlelement.set("numerus", "yes")
             for string in strings:
                 numerus = etree.SubElement(targetnode, self.namespaced("numerusform"))
-                safely_set_text(numerus, string or "")
+                _write_text(numerus, string or "")
         else:
-            safely_set_text(targetnode, target or "")
+            _write_text(targetnode, target or "")
 
     def hasplural(self):
         return self.xmlelement.get("numerus") == "yes"
@@ -458,7 +494,12 @@ class tsfile(lisa.LISAfile[tsunit]):
 <TS>
 </TS>
 """
-    XMLindent = {"indent": "    ", "skip": {"TS"}, "toplevel": False}
+    XMLindent = {
+        "indent": "    ",
+        "skip": {"TS"},
+        "toplevel": False,
+        "inline_tags": {"byte"},
+    }
     # For conformance with Qt output, write XML declaration with double quotes
     XMLuppercaseEncoding = False
     namespace = ""
@@ -612,9 +653,9 @@ class tsfile(lisa.LISAfile[tsunit]):
         root = self.document.getroot()
         # Iterate over empty tags without children and force empty text
         # This will prevent self-closing tags in pretty_print mode
-        # Qt Linguist does self-close the "location" elements though
+        # Qt Linguist self-closes location and byte elements.
         for e in root.xpath(
-            "//*[not(./node()) and not(text()) and not(name() = 'location')]"
+            "//*[not(./node()) and not(text()) and not(self::location or self::byte)]"
         ):
             e.text = ""
         super().serialize(out)

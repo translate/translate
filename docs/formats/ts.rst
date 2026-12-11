@@ -37,6 +37,7 @@ support the following:
 * Notes: comment, extracomment, translatorcomment (last two since Toolkit
   1.6.0)
 * Plurals: numerusform
+* Inline ``byte`` elements in message sources, translations, and plural forms
 
 .. _ts#todo:
 
@@ -51,7 +52,7 @@ TODO
    problems.
 
 * Compliance with above DTD
-* byte: within various text areas
+* Inline ``byte`` elements in context names and comments
 * translation: obsolete (currently handled with comments in conversion to PO.
   But should be able to convert Obsolete PO back into obsolete TS.  This might
   mean moving this format properly onto the base class).

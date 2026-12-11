@@ -182,6 +182,54 @@ class TestTSfile(test_base.TestTranslationStore):
         print(bytes(tsfile))
         assert newfile.findunit("Concept").target == "Konsep"
 
+    def test_inline_bytes(self) -> None:
+        store = ts.tsfile.parsestring(
+            '<TS version="2.1"><context><name>Print</name><message>'
+            '<source>Page<byte value="32"/>break</source>'
+            '<translation>Page<byte value="xc"/>suivante</translation>'
+            "</message></context></TS>"
+        )
+        unit = store.units[0]
+        assert unit.source == "Page break"
+        assert unit.target == "Page\fsuivante"
+        assert store.findunit("Page break") is unit
+
+        unit.source = "Page break"
+        assert b'<source>Page<byte value="32"/>break</source>' in bytes(store)
+
+        # Removing the encoded space must replace the old inline element.
+        unit.source = "Pagebreak"
+        unit.target = "\f Next \f"
+        result = ts.tsfile.parsestring(bytes(store)).units[0]
+        assert result.source == "Pagebreak"
+        assert result.target == "\f Next \f"
+
+    def test_byte_in_plural_forms(self) -> None:
+        store = ts.tsfile.parsestring(
+            '<TS version="2.1"><context><name>Print</name><message numerus="yes">'
+            '<source>%n<byte value="x20"/>pages</source><translation>'
+            '<numerusform>One<byte value="12"/>page</numerusform>'
+            '<numerusform>Many<byte value="x20"/>pages</numerusform>'
+            "</translation></message></context></TS>"
+        )
+        unit = store.units[0]
+        assert unit.source == ["%n pages"]
+        assert unit.target == ["One\fpage", "Many pages"]
+        unit.source = "%n\fpages"
+        unit.target = ["\f", "%n\f \fpages"]
+        result = ts.tsfile.parsestring(bytes(store)).units[0]
+        assert result.source == ["%n\fpages"]
+        assert result.target == ["\f", "%n\f \fpages"]
+
+    def test_utf16_byte_pair(self) -> None:
+        store = ts.tsfile.parsestring(
+            '<TS version="2.1"><context><name>Notes</name><message>'
+            "<source>Review</source><translation>Note "
+            '<byte value="xd83d"/><byte value="xde0a"/> ici</translation>'
+            "</message></context></TS>"
+        )
+        assert store.units[0].target == "Note 😊 ici"
+
     def test_plurals(self) -> None:
         """Test basic plurals."""
         tsfile = ts.tsfile()
