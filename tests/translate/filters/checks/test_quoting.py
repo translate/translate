@@ -276,3 +276,36 @@ def test_persian_doublequoting_contraction_apostrophes() -> None:
         "Use 'file'",
         "Use «file»",
     )
+
+
+def test_quoting_ignores_gt_inside_xml_attribute_values() -> None:
+    """
+    A '>' inside a quoted XML attribute value is not a tag end.
+
+    filterxml() used to stop at the first '>', so a tag like
+    <span title="a > b"> left a stray double quote behind and a correct
+    translation failed the quoting checks when the tag was dropped.
+    """
+    checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fa"))
+
+    assert passes(
+        checker.singlequoting,
+        "Use 'file' <span title=\"a > b\">help</span>",
+        "Use «file» <span>help</span>",
+    )
+    assert passes(
+        checker.singlequoting,
+        "Use 'file' <span title='a > b'>help</span>",
+        "Use «file» <span>help</span>",
+    )
+    assert passes(
+        checker.doublequoting,
+        'Say "hi" <span title="a > b">x</span>',
+        "Say «hi» <span>x</span>",
+    )
+    # A translation that really drops the quotes must still fail.
+    assert fails(
+        checker.singlequoting,
+        "Use 'file' <span title=\"a > b\">help</span>",
+        "Use file <span>help</span>",
+    )

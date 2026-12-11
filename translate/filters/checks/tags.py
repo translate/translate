@@ -33,8 +33,11 @@ property_re = re.compile(
     rf"""\s({_name}+)\s*=\s*((\\?".*?\\?")|(\\?'.*?\\?'))""", re.DOTALL
 )
 
-# The whole tag
-tag_re = re.compile(r"<[^>]+>")
+# The whole tag. Quoted attribute values may contain '>', so a tag
+# cannot be matched by stopping at the first '>': <span title="a > b">
+# must match as one tag, or the leftover quote would be mistaken for a
+# quotation mark by checks that strip markup first (see filterxml).
+tag_re = re.compile(r"""<(?:"[^"]*"|'[^']*'|[^>"'])*>""")
 
 TagProperty = tuple[str | None, str | None, str | None]
 _Tag = tuple[TagProperty, ...]
