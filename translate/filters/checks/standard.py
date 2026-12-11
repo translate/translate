@@ -287,9 +287,13 @@ class StandardChecker(TranslationChecker):
             # What it may not do is change the number of quotation
             # marks, keep single quotes the conversion removed, or
             # introduce ASCII double quotes the source did not have.
+            # Escaped and doubled apostrophes are left untouched by
+            # the conversion, so their counts must match as well, as
+            # they do in the plain comparison below.
             str2_naked = curlyapostrophe_re.sub("", self.filterxml(str2))
             if (
                 helpers.countmatch(str1_naked, str2_naked, "'")
+                and helpers.countsmatch(str1_naked, str2_naked, ("''", "\\'"))
                 and sum(str1_naked.count(mark) for mark in quotationmarks)
                 == sum(str2_naked.count(mark) for mark in quotationmarks)
                 and str2_naked.count('"') <= source_naked.count('"')

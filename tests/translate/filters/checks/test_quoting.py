@@ -438,3 +438,74 @@ def test_doublequoting_comment_and_plain_text() -> None:
         'a < b and "x > y" and c > d',
         'a < b and "x > y" and c > d',
     )
+
+
+def test_singlequoting_escaped_apostrophes_in_guillemet_branch() -> None:
+    """
+    Escaped apostrophes keep their accounting when quotes convert.
+
+    Punctuation translation leaves \\' untouched, so a translation
+    that swaps an escaped apostrophe for a plain one (or the other
+    way round) changes the quoting even though the plain apostrophe
+    count and the typographic marks still add up.
+    """
+    facchecker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fa"))
+    assert passes(
+        facchecker.singlequoting,
+        "Open \"Settings\" and the users\\' 'File' panel",
+        "Open «Settings» and the users\\' 'File' panel",
+    )
+    assert fails(
+        facchecker.singlequoting,
+        "Open \"Settings\" and the users\\' 'File' panel",
+        "Open «Settings» and the users' 'File' panel",
+    )
+    assert fails(
+        facchecker.singlequoting,
+        "Open \"Settings\" and the users' 'File' panel",
+        "Open «Settings» and the users\\' 'File' panel",
+    )
+    assert fails(
+        facchecker.singlequoting,
+        "Open \"Settings\" and the users\\' 'File' panel",
+        "Open «Settings» and the users 'File' panel",
+    )
+
+
+def test_quoting_comment_with_quoted_gt() -> None:
+    """
+    A comment ends at its own delimiter, not at a quoted '>'.
+
+    The whole comment is markup: dropping it in the translation is
+    fine, and nothing inside it may stand in for quotes dropped
+    elsewhere.
+    """
+    facchecker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fa"))
+    assert passes(
+        facchecker.singlequoting,
+        "<!-- \"a > b\" --> Open 'File'",
+        "Open «File»",
+    )
+    assert passes(
+        facchecker.doublequoting,
+        '<!-- "a > b" --> Open "File"',
+        "Open «File»",
+    )
+    # A comment whose quote is never closed is still a comment.
+    assert passes(
+        facchecker.doublequoting,
+        '<!-- "now" don\'t > x --> Say hi',
+        "Say hi",
+    )
+
+    stdchecker = checks.StandardChecker()
+    assert passes(
+        stdchecker.doublequoting,
+        '<!-- "a > b" --> Open "File"',
+        'Open "File"',
+    )
+    assert fails(
+        stdchecker.doublequoting,
+        'Open "File" now',
+        '<!-- "x > y" --> <!-- "p > q" --> Open File now',
+    )
