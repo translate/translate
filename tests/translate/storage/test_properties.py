@@ -1424,6 +1424,12 @@ key=value
         assert bytes(store) == expected
         assert self.propparse(bytes(store), personality).units[0].source == 'say "hi"'
 
+    def test_addsourceunit_uses_store_encoding(self) -> None:
+        store = properties.propfile(personality="gwt", encoding="iso-8859-1")
+        unit = store.addsourceunit("Zkouška")
+        unit.setid("key")
+        assert bytes(store) == b"key=Zkou\\u0161ka\n"
+
     def test_mac_strings_ns_key_no_quotes(self) -> None:
         """Test that NS*Description keys are not quoted in .strings files."""
         propsource = 'NSCameraUsageDescription = "We need camera access";'.encode(
