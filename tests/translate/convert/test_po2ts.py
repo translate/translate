@@ -1,7 +1,7 @@
 from io import BytesIO
 
 from translate.convert import po2ts
-from translate.storage import po
+from translate.storage import po, ts2
 
 from . import test_convert
 
@@ -34,6 +34,127 @@ msgstr "asdf"'''
         assert "<source>Term</source>" in tsfile
         assert "<translation>asdf</translation>" in tsfile
         assert "<comment>" not in tsfile
+
+    def test_template_units_get_the_translation(self) -> None:
+        """With a template, its messages are filled in, not added again."""
+        template = BytesIO(
+            b"""<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="de">
+<context>
+    <name>Main</name>
+    <message>
+        <source>Open</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+</TS>
+"""
+        )
+        inputpo = po.pofile(
+            BytesIO(
+                b"""#: Main#1
+msgid "Open"
+msgstr "Offnen"
+
+#: Main#2
+msgid "Save"
+msgstr "Speichern"
+"""
+            )
+        )
+        output = BytesIO()
+        po2ts.po2ts().convertstore(inputpo, output, template)
+        assert 'language="de"' in output.getvalue().decode("utf-8")
+        units = ts2.tsfile(BytesIO(output.getvalue())).units
+        assert [(unit.source, unit.target) for unit in units] == [
+            ("Open", "Offnen"),
+            ("Save", "Speichern"),
+        ]
+
+    @staticmethod
+    def _fill_template(template, posource):
+        output = BytesIO()
+        po2ts.po2ts().convertstore(
+            po.pofile(BytesIO(posource)), output, BytesIO(template)
+        )
+        return ts2.tsfile(BytesIO(output.getvalue())).units
+
+    def test_template_unit_with_id(self) -> None:
+        """ts2po writes a message id as msgctxt; it still matches the template."""
+        units = self._fill_template(
+            b"""<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="de">
+<context>
+    <name>Main</name>
+    <message id="menu.open">
+        <source>Open</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+</TS>
+""",
+            b"""#: Main#1
+msgctxt "menu.open"
+msgid "Open"
+msgstr "Offnen"
+""",
+        )
+        assert [(unit.source, unit.target) for unit in units] == [("Open", "Offnen")]
+
+    def test_template_duplicates_all_filled(self) -> None:
+        """One PO unit from ts2po --duplicates=merge fills every copy."""
+        units = self._fill_template(
+            b"""<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="de">
+<context>
+    <name>Main</name>
+    <message>
+        <source>Open</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+</TS>
+""",
+            b"""#: Main#1 Main#2
+msgid "Open"
+msgstr "Offnen"
+""",
+        )
+        assert [unit.target for unit in units] == ["Offnen", "Offnen"]
+
+    def test_template_unit_gets_po_notes(self) -> None:
+        """Translator comments from the PO reach a template message."""
+        units = self._fill_template(
+            b"""<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="de">
+<context>
+    <name>Main</name>
+    <message>
+        <source>Open</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+</TS>
+""",
+            b"""# check the menu
+#: Main#1
+msgid "Open"
+msgstr "Offnen"
+""",
+        )
+        assert units[0].getnotes("translator") == "check the menu"
 
     def test_simple_unicode_unit(self) -> None:
         """Checks that a simple unit with unicode strings."""
