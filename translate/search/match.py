@@ -37,6 +37,47 @@ def sourcelen(unit):
     return len(unit.source)
 
 
+def _lowercase_with_offsets(
+    original: str, limit: int | None = None
+) -> tuple[str, list[int]]:
+    """
+    Lowercase ``original`` and remember where each lowered character came from.
+
+    Lowercasing can change the number of code points ("İ" becomes two), so a
+    match found in the lowered text can cover a different number of characters
+    in the original. Consumers slice the original string, so offsets have to be
+    mapped back; building the table once per search keeps that cheap.
+
+    ``limit`` bounds the table to the part of the text that is actually
+    searched, so a long source unit does not pay for an offset per character.
+    """
+    # Lowercase the whole string: Greek final sigma depends on its position in the
+    # word, so a per-character pass turns ΚΟΣΜΟΣ into κοσμοσ instead of κοσμος.
+    lowered = original.lower()
+    if limit is not None:
+        lowered = lowered[:limit]
+    offsets = []
+    for index, char in enumerate(original):
+        # Unicode's context-sensitive mapping (final sigma) keeps the code-point
+        # count, so each character's own length still describes `lowered`.
+        offsets.extend([index] * len(char.lower()))
+        if len(offsets) >= len(lowered):
+            break
+    del offsets[len(lowered) :]
+    # Sentinel: one past the last original character the table covers.
+    offsets.append(offsets[-1] + 1 if offsets else 0)
+    return lowered, offsets
+
+
+def _original_span(offsets: list[int], pos: int, length: int) -> tuple[int, int]:
+    """Map a span in the lowered text back to ``(start, end)`` in the original."""
+    if length <= 0:
+        return offsets[pos], offsets[pos]
+    # A match can end inside an expansion ("i" of "İ"): offsets[pos + length]
+    # still names that same original character, so the span must include it.
+    return offsets[pos], offsets[pos + length - 1] + 1
+
+
 def _sort_matches(matches, match_info) -> None:
     """
     This function will sort a list of matches according to the match's starting
@@ -303,11 +344,14 @@ class terminologymatcher(matcher):
                     # We mark it fuzzy to indicate that it isn't pristine
                     unit.markfuzzy()
                     extras.append(new_unit)
-        self.candidates.units.sort(key=sourcelen, reverse=self.sort_reverse)
         if extras:
-            # We don't sort, so that the altered forms are at the back and
-            # considered last.
             self.extendtm(extras, sort=False)
+        # The sources were changed above (context removed), and matches()
+        # binary-searches the candidates by source length, so sort after
+        # adding the altered forms. The sort is stable, so for equal lengths
+        # the altered forms stay behind the original terms and are considered
+        # last.
+        self.candidates.units.sort(key=sourcelen, reverse=self.sort_reverse)
 
     def getstartlength(self, min_similarity, text) -> int:
         # Let's number false matches by not working with terms of two
@@ -331,12 +375,24 @@ class terminologymatcher(matcher):
         Normal matching after converting text to lower case. Then replace
         with the original unit to retain comments, etc.
         """
-        text_l = len(text)
-        if text_l < self.getstartlength(0, ""):  # parameters unused
+        comparer = self.comparer
+        # The base terminology search only looks at the first MAX_LEN code points, so the
+        # offset table only needs that prefix even when the unit is much longer. A subclass
+        # or an instance can replace similarity() to search further, so resolve the callable
+        # that is actually invoked (a bound method's __func__, or nothing for a plain function).
+        limit = (
+            comparer.MAX_LEN
+            if getattr(comparer.similarity, "__func__", None)
+            is terminology.TerminologyComparer.similarity
+            else None
+        )
+        text, offsets = _lowercase_with_offsets(text, limit)
+        # Measure the query after lowercasing: it can add code points ("İ" becomes two),
+        # and both the minimum-length guard and the candidate cutoff refer to the text searched
+        if len(text) < self.getstartlength(0, ""):  # parameters unused
             # impossible to return anything
             return []
-        text = text.lower()
-        comparer = self.comparer
+        text_l = len(text)
         comparer.match_info = {}
         match_info = {}
         matches = []
@@ -362,7 +418,10 @@ class terminologymatcher(matcher):
             if (source, cand.target) in known:
                 continue
             if comparer.similarity(text, source, self.MIN_SIMILARITY):
-                match_info[source] = {"pos": comparer.match_info[source]["pos"]}
+                info = comparer.match_info[source]
+                # a match admitted by the wider cutoff may cover a different span in the original
+                start, end = _original_span(offsets, info["pos"], len(source))
+                match_info[source] = {"pos": start, "newtermlen": end - start}
                 matches.append(cand)
                 known.add((source, cand.target))
 
@@ -370,10 +429,11 @@ class terminologymatcher(matcher):
         lastend = 0
         _sort_matches(matches, match_info)
         for match in matches:
-            start_pos = match_info[match.source]["pos"]
+            info = match_info[match.source]
+            start_pos = info["pos"]
             if start_pos < lastend:
                 continue
-            end = start_pos + len(match.source)
+            end = start_pos + info["newtermlen"]
 
             final_matches.append(match)
 
@@ -382,11 +442,10 @@ class terminologymatcher(matcher):
                 if m is match:
                     continue
                 m_info = match_info[m.source]
-                m_end = m_info["pos"]
-                if m_end > start_pos:
+                if m_info["pos"] > start_pos:
                     # we past valid possibilities in the list
                     break
-                m_end += len(m.source)
+                m_end = m_info["pos"] + m_info["newtermlen"]
                 if start_pos == m_info["pos"] and end == m_end:
                     # another match for the same term
                     final_matches.append(m)
