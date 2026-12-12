@@ -643,7 +643,7 @@ class DialectStrings(Dialect):
         return ret.replace('\\"', '"')
 
     @classmethod
-    def encode(cls, string, encoding=None):  # ruff:ignore[unused-class-method-argument]
+    def encode(cls, string, encoding=None):  # ruff:ignore[unused-class-method-parameter]
         return string.translate(cls.encode_trans)
 
     @classmethod
@@ -1143,7 +1143,7 @@ class DialectJoomla(Dialect):
         return string.replace('"_QQ_"', '"')
 
     @classmethod
-    def encode(cls, string, encoding=None):  # ruff:ignore[unused-class-method-argument]
+    def encode(cls, string, encoding=None):  # ruff:ignore[unused-class-method-parameter]
         """Encode the string."""
         if not string:
             return string
