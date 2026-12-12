@@ -1,7 +1,5 @@
 """Tests for the quotation mark checks."""
 
-from pytest import mark
-
 from tests.translate.filters.checks.helpers import fails, passes
 from translate.filters import checks
 
@@ -110,7 +108,6 @@ def test_vietnamese_singlequoting() -> None:
     assert passes(vichecker.singlequoting, "Save `File'", "Lưu « Tập tin »")
 
 
-@mark.xfail(reason="Bug #3408")
 def test_persian_single_and_double_quote_fail_at_the_same_time() -> None:
     """Test Persian single and double quote failures in string with single quotes."""
     checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fa"))
@@ -155,19 +152,20 @@ def test_persian_quoting() -> None:
         'مشخصهٔ «coords» برچسب ‪<area shape="circle">‬ دارای «radius» منفی است.',
     )
 
-    # Single quotes with variables in source fails both single and double quote
-    # checks.
+    # Single quotes with variables in source fail the single quote check
+    # when the translation reuses single or double quotes instead of
+    # guillemets. They do not trigger the double quote check, since the
+    # source has no double quotes.
     assert fails(
         checker.singlequoting, "'%1$S' is not a directory", "'%1$S' یک شاخه نیست"
     )
-    # TODO the following should fail.
-    assert passes(
+    assert fails(
         checker.singlequoting, "'%1$S' is not a directory", '"%1$S" یک شاخه نیست'
     )
-    assert fails(
+    assert passes(
         checker.doublequoting, "'%1$S' is not a directory", "'%1$S' یک شاخه نیست"
     )
-    assert fails(
+    assert passes(
         checker.doublequoting, "'%1$S' is not a directory", '"%1$S" یک شاخه نیست'
     )
     # But works when using the right quoting in translation.
@@ -190,8 +188,10 @@ def test_persian_quoting() -> None:
     assert passes(
         checker.doublequoting, "Can't find property '%S'", "خاصیت '%S' یافت نشد"
     )
-    # TODO the following should pass.
-    assert fails(
+    # The contraction apostrophe in "Can't" used to confuse the
+    # guillemet pairing, so the guard never fired and this failed.
+    # Judging the guard on the apostrophe-filtered text fixes it.
+    assert passes(
         checker.doublequoting, "Can't find property '%S'", "خاصیت «%S» یافت نشد"
     )
 
@@ -205,4 +205,307 @@ def test_persian_quoting() -> None:
         checker.doublequoting,
         "Request the version of a user's client.",
         "درخواست نسخه کلاینت کاربر.",
+    )
+
+
+def test_persian_mixed_guillemet_and_single_quotes() -> None:
+    """Test Persian quoting when the source already contains guillemets."""
+    checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fa"))
+
+    # The source mixes existing guillemets with single quotes. The single
+    # quotes still have to become guillemets in the translation: using
+    # double quotes instead fails the single quote check.
+    assert fails(
+        checker.singlequoting,
+        "Use «existing» and 'single'",
+        'Use «existing» and "single"',
+    )
+    assert passes(
+        checker.singlequoting,
+        "Use «existing» and 'single'",
+        "Use «existing» and «single»",
+    )
+
+    # The source has no double quotes, so neither target triggers the
+    # double quote check.
+    assert passes(
+        checker.doublequoting,
+        "Use «existing» and 'single'",
+        "Use «existing» and «single»",
+    )
+    assert passes(
+        checker.doublequoting,
+        "Use «existing» and 'single'",
+        "Use «existing» and 'single'",
+    )
+
+
+def test_persian_singlequoting_ignores_xml_attribute_quotes() -> None:
+    """XML attribute quotes must not trip the guillemet comparison."""
+    checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fa"))
+
+    # xml:lang="en" may legitimately be dropped (see common_ignoretags):
+    # its double quotes are markup, not quotation marks.
+    assert passes(
+        checker.singlequoting,
+        "Use 'file' <span xml:lang=\"en\">help</span>",
+        "Use «file» <span>help</span>",
+    )
+    assert passes(
+        checker.singlequoting,
+        "Use 'file' <span xml:lang=\"en\">help</span>",
+        'Use «file» <span xml:lang="en">help</span>',
+    )
+
+
+def test_persian_doublequoting_contraction_apostrophes() -> None:
+    """Contraction apostrophes must not mask omitted guillemets."""
+    checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fa"))
+
+    # The source's real guillemets are gone from the target: this must
+    # fail, even though punctranslate() turns the contraction
+    # apostrophes into extra guillemets.
+    assert fails(
+        checker.doublequoting,
+        "It's the user's «file».",
+        "این پرونده است.",
+    )
+    # And the guillemet guard must still fire for genuine single quotes.
+    assert passes(
+        checker.doublequoting,
+        "Use 'file'",
+        "Use «file»",
+    )
+
+
+def test_quoting_ignores_gt_inside_xml_attribute_values() -> None:
+    """
+    A '>' inside a quoted XML attribute value is not a tag end.
+
+    filterxml() used to stop at the first '>', so a tag like
+    <span title="a > b"> left a stray double quote behind and a correct
+    translation failed the quoting checks when the tag was dropped.
+    """
+    checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fa"))
+
+    assert passes(
+        checker.singlequoting,
+        "Use 'file' <span title=\"a > b\">help</span>",
+        "Use «file» <span>help</span>",
+    )
+    assert passes(
+        checker.singlequoting,
+        "Use 'file' <span title='a > b'>help</span>",
+        "Use «file» <span>help</span>",
+    )
+    assert passes(
+        checker.doublequoting,
+        'Say "hi" <span title="a > b">x</span>',
+        "Say «hi» <span>x</span>",
+    )
+    # A translation that really drops the quotes must still fail.
+    assert fails(
+        checker.singlequoting,
+        "Use 'file' <span title=\"a > b\">help</span>",
+        "Use file <span>help</span>",
+    )
+
+
+def test_quoting_with_curly_and_nested_quotes() -> None:
+    """
+    Translations may render converted quotes with typographic marks.
+
+    punctranslate() turns paired ', " and “” into «», so the single
+    quote check must accept a converted pair rendered with curly
+    quotes, including the nested quoting customary in French (outer
+    «», inner “” or ‘’).
+    """
+    frchecker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fr"))
+    assert passes(frchecker.singlequoting, "Save 'File'", "Enregistrez ‘File’")
+    assert passes(frchecker.singlequoting, "Save 'File'", "Enregistrez “File”")
+    assert passes(
+        frchecker.singlequoting,
+        "'He said \"hi\" loudly'",
+        "« He said “hi” loudly »",
+    )
+    assert passes(
+        frchecker.singlequoting,
+        "'He said \"hi\" loudly'",
+        "« He said ‘hi’ loudly »",
+    )
+    assert passes(
+        frchecker.singlequoting,
+        "'He said \"hi\" loudly'",
+        '« He said "hi" loudly »',
+    )
+    assert passes(frchecker.singlequoting, "'a' and 'b'", "« a » et ‘b’")
+
+    facchecker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fa"))
+    assert passes(facchecker.singlequoting, "'file' “smart”", "«file» “smart”")
+    assert passes(facchecker.singlequoting, "Save 'File'", "ذخیره ‘File’")
+
+    vichecker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="vi"))
+    assert passes(vichecker.singlequoting, "Save 'File'", "Lưu ‘File’")
+
+
+def test_singlequoting_ignores_attribute_apostrophes() -> None:
+    """
+    An apostrophe delimiting an attribute value is not a quotation mark.
+
+    In these units (from the DTD tests) the double quotes are text
+    and the single quotes only delimit an attribute; a faithful
+    translation keeps both and must not fail the single quote check.
+    """
+    for lang in ("fr", "vi", "fa"):
+        checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage=lang))
+        assert passes(
+            checker.singlequoting,
+            "\"<a href='http'>link</a>\"",
+            "\"<a href='http'>link</a>\"",
+        )
+
+    frchecker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fr"))
+    assert passes(
+        frchecker.singlequoting,
+        "\"Click\" <a href='http'>link</a>",
+        "\"Click\" <a href='http'>link</a>",
+    )
+    # With spaces around '=', the punctuation conversion is not kept
+    # away from the attribute quotes and turns them into guillemets;
+    # a faithful translation must still pass.
+    assert passes(
+        frchecker.singlequoting,
+        "<a href = 'http'>link</a>",
+        "<a href = 'http'>link</a>",
+    )
+
+
+def test_quoting_with_unclosed_attribute_quote() -> None:
+    """
+    A tag whose attribute quote is never closed stays markup.
+
+    Such a tag is matched up to the first '>' (see tags.py), so its
+    stray quote is not counted as a quotation mark.
+    """
+    stdchecker = checks.StandardChecker()
+    assert passes(
+        stdchecker.doublequoting,
+        'Say "hi" <span title="abc> tail',
+        'Say "hi"',
+    )
+
+    facchecker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fa"))
+    assert passes(
+        facchecker.doublequoting,
+        'Say "hi" <span title="unterminated>help</span>',
+        'Say «hi» <span title="unterminated>help</span>',
+    )
+    # Dropping the malformed tag is reported by xmltags, not by the
+    # quoting checks: its quote is markup, not a quotation mark.
+    assert passes(
+        facchecker.doublequoting,
+        '<span title="a> some text',
+        "some text",
+    )
+    assert passes(
+        facchecker.doublequoting,
+        '<span title="a> some text',
+        '<span title="a"> some text',
+    )
+
+
+def test_doublequoting_comment_and_plain_text() -> None:
+    """Comment content is not text; angle brackets in text are not tags."""
+    facchecker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fa"))
+    # The apostrophe in the comment must not make the whole comment
+    # leak into the text seen by the check.
+    assert passes(
+        facchecker.doublequoting,
+        '<!-- "now" don\'t > x --> Say hi',
+        '<!-- "now" don\'t > x --> Say hi',
+    )
+
+    stdchecker = checks.StandardChecker()
+    # A '<' that does not start a tag name does not open markup, so
+    # the quotes in the text stay visible to the check.
+    assert fails(
+        stdchecker.doublequoting,
+        'a < b and "x > y" and c > d',
+        "a < b and x > y and c > d",
+    )
+    assert passes(
+        stdchecker.doublequoting,
+        'a < b and "x > y" and c > d',
+        'a < b and "x > y" and c > d',
+    )
+
+
+def test_singlequoting_escaped_apostrophes_in_guillemet_branch() -> None:
+    r"""
+    Escaped apostrophes keep their accounting when quotes convert.
+
+    Punctuation translation leaves \\' untouched, so a translation
+    that swaps an escaped apostrophe for a plain one (or the other
+    way round) changes the quoting even though the plain apostrophe
+    count and the typographic marks still add up.
+    """
+    facchecker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fa"))
+    assert passes(
+        facchecker.singlequoting,
+        "Open \"Settings\" and the users\\' 'File' panel",
+        "Open «Settings» and the users\\' 'File' panel",
+    )
+    assert fails(
+        facchecker.singlequoting,
+        "Open \"Settings\" and the users\\' 'File' panel",
+        "Open «Settings» and the users' 'File' panel",
+    )
+    assert fails(
+        facchecker.singlequoting,
+        "Open \"Settings\" and the users' 'File' panel",
+        "Open «Settings» and the users\\' 'File' panel",
+    )
+    assert fails(
+        facchecker.singlequoting,
+        "Open \"Settings\" and the users\\' 'File' panel",
+        "Open «Settings» and the users 'File' panel",
+    )
+
+
+def test_quoting_comment_with_quoted_gt() -> None:
+    """
+    A comment ends at its own delimiter, not at a quoted '>'.
+
+    The whole comment is markup: dropping it in the translation is
+    fine, and nothing inside it may stand in for quotes dropped
+    elsewhere.
+    """
+    facchecker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fa"))
+    assert passes(
+        facchecker.singlequoting,
+        "<!-- \"a > b\" --> Open 'File'",
+        "Open «File»",
+    )
+    assert passes(
+        facchecker.doublequoting,
+        '<!-- "a > b" --> Open "File"',
+        "Open «File»",
+    )
+    # A comment whose quote is never closed is still a comment.
+    assert passes(
+        facchecker.doublequoting,
+        '<!-- "now" don\'t > x --> Say hi',
+        "Say hi",
+    )
+
+    stdchecker = checks.StandardChecker()
+    assert passes(
+        stdchecker.doublequoting,
+        '<!-- "a > b" --> Open "File"',
+        'Open "File"',
+    )
+    assert fails(
+        stdchecker.doublequoting,
+        'Open "File" now',
+        '<!-- "x > y" --> <!-- "p > q" --> Open File now',
     )

@@ -6,6 +6,24 @@ from tests.translate.filters.checks.helpers import fails, passes
 from translate.filters import checks
 
 
+def test_xmltags_unclosed_attribute_quote() -> None:
+    """
+    A tag whose attribute quote is never closed is still a tag.
+
+    It is matched up to the first '>' (see tags.py), so dropping it
+    or adding it is reported instead of the tag becoming invisible.
+    """
+    stdchecker = checks.StandardChecker()
+    assert fails(stdchecker.xmltags, '<span title="a> some text', "some text")
+    assert fails(stdchecker.xmltags, "some text", '<span title="a> some text')
+    assert fails(stdchecker.xmltags, "<span title='a> some text", "some text")
+    assert passes(
+        stdchecker.xmltags,
+        '<span title="a> some text',
+        '<span title="a> some text',
+    )
+
+
 def test_xmltags() -> None:
     """Tests xml tags."""
     stdchecker = checks.StandardChecker()

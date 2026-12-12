@@ -60,6 +60,23 @@ printf_pat = re.compile(
 
 anonvar_re = re.compile(r"^{[0-9]*}$")
 
+# A curly apostrophe between two word characters is an elision or a
+# possessive (l’utilisateur), not a quotation mark, mirroring what
+# filterwordswithpunctuation() does for the ASCII apostrophe.
+curlyapostrophe_re = re.compile(r"(?<=\w)’(?=\w)")
+
+# Quotation marks other than the ASCII single quote. punctranslate()
+# turns paired ', " and “” into «» for some languages, so these are
+# the marks a translation may use to render a converted pair.
+quotationmarks = '"“”‘’«»'
+
+
+def guillemets_created(before: str, after: str) -> bool:
+    """Whether punctuation translation created guillemets from single quotes."""
+    return ("'" in before or "`" in before) and (
+        after.count("«") > before.count("«") or after.count("»") > before.count("»")
+    )
+
 
 class StandardChecker(TranslationChecker):
     """The basic test suite for source -> target translations."""
@@ -233,11 +250,56 @@ class StandardChecker(TranslationChecker):
         str1 = self.filterwordswithpunctuation(
             self.filteraccelerators(self.filtervariables(str1))
         )
+        # Keep the text before punctuation translation: for some
+        # languages punctranslate() turns single quotes into guillemets,
+        # which erases the difference between single and double quotes.
+        source = str1
         str1 = self.config.lang.punctranslate(str1)
 
         str2 = self.filterwordswithpunctuation(
             self.filteraccelerators(self.filtervariables(str2))
         )
+
+        # Judge the guillemet comparison below on the text with markup
+        # stripped, as doublequoting() does: quotes inside tag
+        # attributes are not quotation marks and must not be counted
+        # on either side. The comparison is needed whenever
+        # punctuation translation created guillemets from single
+        # quotes, in the raw text or in the stripped text: with
+        # markup, the two can differ, because the conversion can turn
+        # attribute quotes into guillemets (e.g. <a href = 'http'>,
+        # where the spaces defeat its attribute protection) even
+        # though they are not quotation marks.
+        source_naked = curlyapostrophe_re.sub("", self.filterxml(source))
+        str1_naked = curlyapostrophe_re.sub("", self.filterxml(str1))
+        if guillemets_created(source, str1) or guillemets_created(
+            source_naked, str1_naked
+        ):
+            # The single quotes in the source became guillemets, so a
+            # translation using double quotes instead has the same
+            # number of single quotes as the converted source (none)
+            # and the plain count below cannot spot the change. Compare
+            # the whole quoting family instead, in the terms the
+            # conversion itself uses: punctranslate() turns paired ',
+            # " and “” into «», so a translation may render a
+            # converted pair with any of the typographic marks («»,
+            # “” or ‘’) or keep the double quotes the source had.
+            # What it may not do is change the number of quotation
+            # marks, keep single quotes the conversion removed, or
+            # introduce ASCII double quotes the source did not have.
+            # Escaped and doubled apostrophes are left untouched by
+            # the conversion, so their counts must match as well, as
+            # they do in the plain comparison below.
+            str2_naked = curlyapostrophe_re.sub("", self.filterxml(str2))
+            if (
+                helpers.countmatch(str1_naked, str2_naked, "'")
+                and helpers.countsmatch(str1_naked, str2_naked, ("''", "\\'"))
+                and sum(str1_naked.count(mark) for mark in quotationmarks)
+                == sum(str2_naked.count(mark) for mark in quotationmarks)
+                and str2_naked.count('"') <= source_naked.count('"')
+            ):
+                return True
+            raise FilterFailure("Different quotation marks")
 
         if helpers.countsmatch(str1, str2, ("'", "''", "\\'")):
             return True
@@ -255,10 +317,36 @@ class StandardChecker(TranslationChecker):
         """
         str1 = self.filteraccelerators(self.filtervariables(str1))
         str1 = self.filterxml(str1)
+        # Keep the text before punctuation translation: for some
+        # languages punctranslate() turns single quotes into guillemets,
+        # which erases the difference between single and double quotes.
+        source = str1
         str1 = self.config.lang.punctranslate(str1)
 
         str2 = self.filteraccelerators(self.filtervariables(str2))
         str2 = self.filterxml(str2)
+
+        # Judge the bypass on the same apostrophe-filtered text that
+        # singlequoting() uses: punctranslate() turns contraction
+        # apostrophes (It's, user's) into guillemets, and counting
+        # those would let a translation that drops the real guillemets
+        # slip past this check.
+        guard_source = self.filterwordswithpunctuation(source)
+        guard_str1 = self.config.lang.punctranslate(guard_source)
+        if (
+            '"' not in source
+            and "“" not in source
+            and "”" not in source
+            and (
+                guard_str1.count("«") > guard_source.count("«")
+                or guard_str1.count("»") > guard_source.count("»")
+            )
+        ):
+            # The source has no double quotes, so the guillemets in the
+            # converted source came from single quotes. Those are not
+            # double quoting: singlequoting() is the check that judges
+            # them, so there is nothing for this check to fail here.
+            return True
 
         if helpers.countsmatch(str1, str2, ('"', '""', '\\"', "«", "»", "“", "”")):
             return True

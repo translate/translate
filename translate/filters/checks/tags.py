@@ -33,8 +33,34 @@ property_re = re.compile(
     rf"""\s({_name}+)\s*=\s*((\\?".*?\\?")|(\\?'.*?\\?'))""", re.DOTALL
 )
 
-# The whole tag
-tag_re = re.compile(r"<[^>]+>")
+# The whole tag. Quoted attribute values may contain '>', so a tag
+# cannot be matched by stopping at the first '>': <span title="a > b">
+# must match as one tag, or the leftover quote would be mistaken for a
+# quotation mark by checks that strip markup first (see filterxml).
+#
+# A tag starts with a name (or '/' for a closing tag), and a '<' never
+# occurs inside it: quoted values therefore stop at a '<' as well, so
+# that a quote left open by malformed markup cannot pair up with a
+# quote in the text that follows and swallow the text in between.
+# Declarations, CDATA sections and processing instructions hold no
+# attributes, so they keep ending at the first '>'. Comments end at
+# their own delimiter instead: their content is not attribute text
+# either, but it may contain '>' and quotes, and stopping at the
+# first '>' would leave the rest of the comment behind as if it were
+# text. The comment alternative cannot contain '--', so it always
+# ends at the first closing delimiter.
+#
+# If a quote in an element tag is never closed, the quote-aware match
+# fails and the last alternative matches the tag up to the first '>'
+# instead, like the original expression did: malformed markup then
+# stays visible to the checks instead of leaking into the text.
+_name_start = r"(?:[^\W\d_]|[_:/])"
+tag_re = re.compile(
+    rf"""<{_name_start}(?:[^>"'<]|"[^"<]*"|'[^'<]*')*>"""
+    rf"""|<!--(?:[^-]|-(?!-))*-->"""
+    rf"""|<[!?][^>]*>"""
+    rf"""|<{_name_start}[^>]*>"""
+)
 
 TagProperty = tuple[str | None, str | None, str | None]
 _Tag = tuple[TagProperty, ...]
