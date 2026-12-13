@@ -223,6 +223,19 @@ def get_comment_end(line: str) -> str | None:
     return None
 
 
+def _is_escaped(line: str, pos: int) -> bool:
+    """
+    Determine whether the character at *pos* in *line* is escaped.
+
+    It is escaped when an odd number of backslashes precede it, an even
+    number is a run of escaped backslashes.
+    """
+    start = pos
+    while start > 0 and line[start - 1] == "\\":
+        start -= 1
+    return (pos - start) % 2 == 1
+
+
 def _key_strip(key: str) -> str:
     """
     Cleanup whitespace found around a key.
@@ -231,8 +244,9 @@ def _key_strip(key: str) -> str:
     :return: Key without any unneeded whitespace
     """
     newkey = key.rstrip()
-    # If string now ends in \ we put back the whitespace that was escaped
-    if newkey[-1:] == "\\":
+    # If string now ends in an escaping \ we put back the whitespace that was
+    # escaped
+    if _is_escaped(newkey, len(newkey)):
         newkey += key[len(newkey) : len(newkey) + 1]
     return newkey.lstrip()
 
@@ -303,7 +317,7 @@ class Dialect:
             end = len(line) if minpos == -1 else minpos + len(delimiter) - 1
             pos = line.find(delimiter, start_pos, end)
             while pos != -1:
-                if line[pos - 1] != "\\":
+                if not _is_escaped(line, pos):
                     mindelimiter = delimiter
                     minpos = pos
                     break
@@ -316,7 +330,7 @@ class Dialect:
             whitespace = re.compile(r"\s")
             while match := whitespace.search(line, pos, end):
                 pos = match.start()
-                if pos == 0 or line[pos - 1] != "\\":
+                if not _is_escaped(line, pos):
                     spacepos = pos
                     break
                 pos += 1

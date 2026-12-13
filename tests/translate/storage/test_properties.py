@@ -79,6 +79,16 @@ def test_find_delimiter_pos_escapes() -> None:
     )
 
 
+def test_find_delimiter_pos_escaped_backslash() -> None:
+    """A delimiter after an even number of backslashes is not escaped."""
+    assert properties.DialectJava.find_delimiter("key\\\\=value") == ("=", 5)
+    assert properties.DialectJava.find_delimiter("key\\\\:value") == (":", 5)
+    assert properties.DialectJava.find_delimiter("key\\\\ value") == (" ", 5)
+    assert properties.DialectJava.find_delimiter("key\\\\\\=a=value") == ("=", 8)
+    assert properties.DialectJava.find_delimiter("key\\\\\\\\=value") == ("=", 7)
+    assert properties.DialectJava.find_delimiter("C\\:\\\\=value") == ("=", 5)
+
+
 @mark.parametrize("space", [" ", "\t", "\v", "\f", "\x1c", "\x85", "\u2003", "\u3000"])
 @mark.parametrize("ending", ["", "=value", ":value", " value"])
 def test_find_delimiter_many_escaped_spaces(space: str, ending: str) -> None:
@@ -1014,6 +1024,29 @@ key=value
         unit = prop_store.units[0]
         print(unit)
         assert unit.name == "\\:\\="
+
+    @mark.parametrize(
+        ("prop_source", "name", "source"),
+        [
+            ("key\\\\=value", "key\\\\", "value"),
+            ("key\\\\:value", "key\\\\", "value"),
+            ("key\\\\ value", "key\\\\", "value"),
+            ("key\\\\ = value", "key\\\\", "value"),
+            ("key\\\\\\=a=value", "key\\\\\\=a", "value"),
+            ("dir\\\\=C:\\\\temp\\\\", "dir\\\\", "C:\\temp\\"),
+        ],
+    )
+    def test_fullspec_escaped_backslash_before_delimiter(
+        self, prop_source: str, name: str, source: str
+    ) -> None:
+        """A delimiter after an escaped backslash ends the key."""
+        prop_store = self.propparse(prop_source)
+        assert len(prop_store.units) == 1
+        unit = prop_store.units[0]
+        assert unit.name == name
+        assert unit.source == source
+        reparsed = self.propparse(bytes(prop_store).decode("iso-8859-1"))
+        assert [(u.name, u.source) for u in reparsed.units] == [(name, source)]
 
     def test_fullspec_line_continuation(self) -> None:
         """Whitespace delimiter and pre whitespace in line continuation are dropped."""
