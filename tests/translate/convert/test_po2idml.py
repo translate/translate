@@ -123,6 +123,54 @@ def test_plain_text_roundtrip(tmp_path: Path) -> None:
     assert etree.tostring(parse_xml(stories[other])) == etree.tostring(parse_xml(story))
 
 
+def test_obsolete_contextual_po_units_excluded(tmp_path: Path) -> None:
+    story = b"""<idPkg:Story xmlns:idPkg="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging">
+    <Story>
+      <ParagraphStyleRange>
+        <CharacterStyleRange FontStyle="Bold">
+          <Content>Active text</Content>
+        </CharacterStyleRange>
+        <CharacterStyleRange FontStyle="Italic">
+          <Content>Keep template</Content>
+        </CharacterStyleRange>
+      </ParagraphStyleRange>
+    </Story>
+    </idPkg:Story>"""
+    filename = "Stories/Story_u1.xml"
+    template = BytesIO()
+    with ZipFile(template, "w") as archive:
+        archive.writestr(filename, story)
+
+    active_ctx = (
+        f"{filename}:Story/ParagraphStyleRange/CharacterStyleRange[1]/Content:0"
+    )
+    obsolete_ctx = (
+        f"{filename}:Story/ParagraphStyleRange/CharacterStyleRange[2]/Content:0"
+    )
+    catalog = tmp_path / "obsolete.po"
+    catalog.write_text(
+        f"#: {filename}\n"
+        f'msgctxt "{active_ctx}"\n'
+        'msgid "Active text"\n'
+        'msgstr "Translated active"\n\n'
+        f'#~ msgctxt "{active_ctx}"\n'
+        '#~ msgid "Active text"\n'
+        '#~ msgstr "Obsolete override"\n\n'
+        f'#~ msgctxt "{obsolete_ctx}"\n'
+        '#~ msgid "Keep template"\n'
+        '#~ msgstr "Obsolete translation"\n',
+        encoding="utf-8",
+    )
+
+    result = tmp_path / "translated.idml"
+    with catalog.open("rb") as source, result.open("wb") as output:
+        po2idml.convertpo(source, output, template)
+
+    stories = open_idml(result)
+    contents = [node.text for node in parse_xml(stories[filename]).iter("Content")]
+    assert contents == ["Translated active", "Keep template"]
+
+
 def legacy_catalog(filename: str, story: bytes) -> po.pofile:
     store = po.pofile()
     build_idml_store(

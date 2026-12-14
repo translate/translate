@@ -126,7 +126,10 @@ def translate_idml(template, input_file, translatable_files):
     translations = {
         (unit.getcontext(), unit.source): unit.target
         for unit in store.units
-        if unit.getcontext() and unit.istranslated() and unit.target.strip()
+        if unit.getcontext()
+        and not unit.isobsolete()
+        and unit.istranslated()
+        and unit.target.strip()
     }
     unit_trees = load_unit_tree(store)
     return translate_dom_trees(unit_trees, dom_trees)
