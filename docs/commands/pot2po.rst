@@ -50,6 +50,7 @@ Options:
 --tm=TM              The file to use as translation memory when fuzzy matching
 -s MIN_SIMILARITY, --similarity=MIN_SIMILARITY   The minimum similarity for inclusion (default: 75%)
 --nofuzzymatching    Disable all fuzzy matching
+--multilang          Update all language subdirectories in template/output directories
 -m MAXLENGTH, --maxlinelength=MAXLENGTH
                       wrap PO output so quoted string content is at most
                       MAXLENGTH characters. set to 0 to disable
@@ -89,6 +90,13 @@ It will also make use of a compendium if requested.
 With this update we are using *compendium.po* as a translations memory (you can
 make use of other files such as TMX, etc).  We will accept any match that
 scores above *60%*.
+
+To update multiple languages at once across language subdirectories (including
+``<lang>/LC_MESSAGES`` layouts), pass ``--multilang``:
+
+::
+
+  pot2po --multilang -i pot -t locales -o locales
 
 
 .. _pot2po#merging:
