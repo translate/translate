@@ -171,6 +171,105 @@ def test_obsolete_contextual_po_units_excluded(tmp_path: Path) -> None:
     assert contents == ["Translated active", "Keep template"]
 
 
+def test_nested_content_roundtrip(tmp_path: Path) -> None:
+    story = b"""<idPkg:Story xmlns:idPkg="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging">
+    <Story>
+      <ParagraphStyleRange>
+        <CharacterStyleRange FontStyle="Regular">
+          <Content>Before <Inline style="emphasis">inline start <Properties><AppliedFont>Example</AppliedFont></Properties> after inline props <?ACE 18?> inner tail <!-- inner note --> after comment <Nested weight="bold">deep</Nested> nested tail</Inline> direct tail <!-- outer note --> <?ACE 7?> pi tail <Properties><Label>meta</Label><Content>ignored meta content</Content></Properties> after props <Content>nested content</Content> final tail</Content>
+        </CharacterStyleRange>
+      </ParagraphStyleRange>
+    </Story>
+    </idPkg:Story>"""
+    template = BytesIO()
+    filename = "Stories/Story_u1.xml"
+    with ZipFile(template, "w") as archive:
+        archive.writestr(filename, story)
+
+    catalog = tmp_path / "nested.po"
+    with catalog.open("wb") as output:
+        idml2po.convert_idml(template, output, None)
+    store = po.pofile.parsefile(str(catalog))
+    units = [unit for unit in store.units if unit.source]
+    base = f"{filename}:Story/ParagraphStyleRange/CharacterStyleRange/Content"
+    assert [(unit.getcontext(), unit.source) for unit in units] == [
+        (f"{base}:0", "Before "),
+        (f"{base}/Inline:0", "inline start "),
+        (f"{base}/Inline:1", " after inline props "),
+        (f"{base}/Inline:2", " inner tail "),
+        (f"{base}/Inline:3", " after comment "),
+        (f"{base}/Inline/Nested:0", "deep"),
+        (f"{base}/Inline:4", " nested tail"),
+        (f"{base}:1", " direct tail "),
+        (f"{base}:3", " pi tail "),
+        (f"{base}:4", " after props "),
+        (f"{base}/Content:0", "nested content"),
+        (f"{base}:5", " final tail"),
+    ]
+    assert len({unit.getcontext() for unit in units}) == len(units)
+
+    translations = {
+        f"{base}:0": "Avant ",
+        f"{base}/Inline:0": "début en ligne ",
+        f"{base}/Inline:2": " fin interne ",
+        f"{base}/Inline/Nested:0": "profond",
+        f"{base}:3": " fin pi ",
+        f"{base}/Content:0": "contenu imbriqué",
+    }
+    for unit in units:
+        if unit.getcontext() in translations:
+            unit.target = translations[unit.getcontext()]
+    store.save()
+
+    result = tmp_path / "nested-translated.idml"
+    with catalog.open("rb") as source, result.open("wb") as output:
+        po2idml.convertpo(source, output, template)
+
+    root = parse_xml(open_idml(result)[filename])
+    char_range = next(root.iter("CharacterStyleRange"))
+    assert char_range.get("FontStyle") == "Regular"
+    content = char_range[0]
+    assert content.tag == "Content"
+    assert content.text == "Avant "
+
+    inline, outer_comment, outer_pi, outer_props, nested_content = list(content)
+    assert inline.tag == "Inline"
+    assert inline.get("style") == "emphasis"
+    assert inline.text == "début en ligne "
+    assert inline.tail == " direct tail "
+
+    inline_props, inner_pi, inner_comment, nested = list(inline)
+    assert inline_props.tag == "Properties"
+    assert inline_props.findtext("AppliedFont") == "Example"
+    assert inline_props.tail == " after inline props "
+    assert isinstance(inner_pi, etree._ProcessingInstruction)
+    assert inner_pi.target == "ACE"
+    assert inner_pi.text == "18"
+    assert inner_pi.tail == " fin interne "
+    assert isinstance(inner_comment, etree._Comment)
+    assert inner_comment.text == " inner note "
+    assert inner_comment.tail == " after comment "
+    assert nested.tag == "Nested"
+    assert nested.get("weight") == "bold"
+    assert nested.text == "profond"
+    assert nested.tail == " nested tail"
+
+    assert isinstance(outer_comment, etree._Comment)
+    assert outer_comment.text == " outer note "
+    assert outer_comment.tail == " "
+    assert isinstance(outer_pi, etree._ProcessingInstruction)
+    assert outer_pi.target == "ACE"
+    assert outer_pi.text == "7"
+    assert outer_pi.tail == " fin pi "
+    assert outer_props.tag == "Properties"
+    assert outer_props.findtext("Label") == "meta"
+    assert outer_props.findtext("Content") == "ignored meta content"
+    assert outer_props.tail == " after props "
+    assert nested_content.tag == "Content"
+    assert nested_content.text == "contenu imbriqué"
+    assert nested_content.tail == " final tail"
+
+
 def legacy_catalog(filename: str, story: bytes) -> po.pofile:
     store = po.pofile()
     build_idml_store(
