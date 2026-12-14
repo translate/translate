@@ -133,6 +133,9 @@ the standard CSV headings before converting.
 
 Download the `sample Japanese order CSV
 <https://spreadsheettoapp.ai/examples/japanese-order-csv/orders-cp932.csv>`_.
+Spreadsheet to App publishes this synthetic fixture for its CSV Viewer.
+The file's SHA-256 is
+``277c5dd81c3f45de09999fe241a072ba944d58a2b2550bafab5b580f7fb4e3f6``.
 It uses CP932 and contains a memo with a comma, a memo with a line break, and
 the character ``髙``. This example extracts the memos as source strings and uses
 each order ID as a context. The target fields start empty:
