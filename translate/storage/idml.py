@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import zipfile
 from os import PathLike
-from typing import IO, TYPE_CHECKING
+from typing import IO, TYPE_CHECKING, Literal
 
 from translate.misc.zipfile_helpers import (
     read_archive_members,
@@ -28,7 +28,9 @@ from translate.misc.zipfile_helpers import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Collection
+    from collections.abc import Collection, Iterator
+
+    from lxml import etree
 
     from translate.storage.extraction_limits import ExtractionBudget
 
@@ -96,6 +98,25 @@ def open_idml(
         if budget is not None:
             budget.check_xml_bytes(sum(info.file_size for info in selected))
         return read_archive_members(z, selected)
+
+
+def iter_text_runs(
+    filename: str, tree: etree._ElementTree
+) -> Iterator[tuple[str, str, etree._Element, Literal["text", "tail"]]]:
+    """Yield the PO context, source, node and field for each story text run."""
+    for content in tree.iter("Content"):
+        if next(content.iterancestors("ParagraphStyleRange"), None) is None:
+            continue
+        if next(content.iterancestors("Properties"), None) is not None:
+            continue
+
+        context = f"{filename}:{tree.getelementpath(content)}"
+        if content.text and content.text.strip():
+            yield f"{context}:0", content.text, content, "text"
+        # Processing instructions separate runs. Only their tails are story text.
+        for index, child in enumerate(content, 1):
+            if child.tail and child.tail.strip():
+                yield f"{context}:{index}", child.tail, child, "tail"
 
 
 def copy_idml(

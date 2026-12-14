@@ -18,33 +18,22 @@
 
 """Convert IDML files to PO localization files."""
 
-from io import BytesIO
-
 from translate.convert import convert
+from translate.misc.xml_helpers import parse_xml
 from translate.storage import factory
-from translate.storage.idml import INLINE_ELEMENTS, NO_TRANSLATE_ELEMENTS, open_idml
-from translate.storage.xml_extract.extract import (
-    IdMaker,
-    ParseState,
-    build_idml_store,
-    make_postore_adder,
-)
+from translate.storage.idml import iter_text_runs, open_idml
 
 
 def convert_idml(inputfile, outputfile, template) -> bool:
     """Convert an IDML package to PO."""
     store = factory.getobject(outputfile)
 
-    contents = open_idml(inputfile)
-
-    id_maker = IdMaker()  # Create it here to avoid having repeated ids.
-
-    for filename, translatable_file in contents.items():
-        parse_state = ParseState(NO_TRANSLATE_ELEMENTS, INLINE_ELEMENTS)
-        po_store_adder = make_postore_adder(store, id_maker, filename)
-        build_idml_store(
-            BytesIO(translatable_file), store, parse_state, store_adder=po_store_adder
-        )
+    for filename, data in open_idml(inputfile).items():
+        tree = parse_xml(data).getroottree()
+        for context, source, _, _ in iter_text_runs(filename, tree):
+            unit = store.addsourceunit(source)
+            unit.setcontext(context)
+            unit.addlocation(filename)
 
     store.save()
     return True

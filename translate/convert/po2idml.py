@@ -35,6 +35,7 @@ from translate.storage.idml import (
     INLINE_ELEMENTS,
     NO_TRANSLATE_ELEMENTS,
     copy_idml,
+    iter_text_runs,
     open_idml,
 )
 from translate.storage.xml_extract.extract import ParseState, process_idml_translatable
@@ -60,14 +61,13 @@ def translate_idml(template, input_file, translatable_files):
             for filename, data in idml_data.items()
         }
 
-    def load_unit_tree(input_file):
+    def load_unit_tree(store):
         """
         Return a dict with the translations grouped by files IDML package.
 
         The keys are the filenames inside the template IDML package, and the
         values are XPathTree instances for each of those files.
         """
-        store = factory.getobject(input_file)
 
         def extract_unit_tree(filename, root_dom_element_name):
             """
@@ -101,6 +101,12 @@ def translate_idml(template, input_file, translatable_files):
             return ParseState(NO_TRANSLATE_ELEMENTS, INLINE_ELEMENTS)
 
         for filename, dom_tree in dom_trees.items():
+            for context, source, node, field in iter_text_runs(filename, dom_tree):
+                target = translations.get((context, source))
+                if target is not None:
+                    setattr(node, field, target)
+
+            # Legacy catalogs identify paragraphs by XPath and contain placeables.
             file_unit_tree = unit_trees[filename]
             apply_translations(
                 dom_tree.getroot(),
@@ -116,7 +122,13 @@ def translate_idml(template, input_file, translatable_files):
         return dom_trees
 
     dom_trees = load_dom_trees(template)
-    unit_trees = load_unit_tree(input_file)
+    store = factory.getobject(input_file)
+    translations = {
+        (unit.getcontext(), unit.source): unit.target
+        for unit in store.units
+        if unit.getcontext() and unit.istranslated() and unit.target.strip()
+    }
+    unit_trees = load_unit_tree(store)
     return translate_dom_trees(unit_trees, dom_trees)
 
 
