@@ -124,6 +124,40 @@ UTF-8 is the only available destination encoding.
 In case the CSV file has the columns in a different order you may use
 ``--columnorder``.
 
+Importing a spreadsheet with custom headings
+--------------------------------------------
+
+A first row with custom headings is treated as a data row. If a spreadsheet
+uses its own column names, select the columns you need and write them under
+the standard CSV headings before converting.
+
+Download the `sample Japanese order CSV
+<https://spreadsheettoapp.ai/examples/japanese-order-csv/orders-cp932.csv>`_.
+It uses CP932 and contains a memo with a comma, a memo with a line break, and
+the character ``髙``. This example extracts the memos as source strings and uses
+each order ID as a context. The target fields start empty:
+
+.. code-block:: python
+
+   import csv
+
+   with (
+       open("orders-cp932.csv", encoding="cp932", newline="") as source,
+       open("messages.csv", "w", encoding="utf-8", newline="") as messages,
+   ):
+       writer = csv.writer(messages)
+       writer.writerow(("context", "source", "target"))
+       for row in csv.DictReader(source):
+           writer.writerow((row["注文ID"], row["メモ"], ""))
+
+Convert the prepared CSV into a translation template::
+
+  csv2po --pot messages.csv messages.pot
+
+The resulting template has four messages plus the Gettext header. Contexts
+``0007`` and ``7`` are distinct, and the memo for ``0102`` contains the original
+line break.
+
 
 .. _csv2po#bugs:
 
