@@ -2116,3 +2116,65 @@ class TestCMPResourceFile(test_monolingual.TestMonolingualStore):
 </resources>
 """
         )
+
+    def test_tatar_plural_roundtrip(self) -> None:
+        content = """<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="items">
+        <item quantity="other">%1$d әйбер</item>
+    </plurals>
+</resources>
+"""
+        store = self.StoreClass()
+        store.targetlanguage = "tt"
+        store.parse(content.encode())
+        assert store.get_plural_tags() == ["other"]
+        assert store.units[0].target == multistring(["%1$d әйбер"])
+
+        store.units[0].target = multistring(["%1$d яңа әйбер"])
+        assert (
+            bytes(store).decode()
+            == """<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="items">
+        <item quantity="other">%1$d яңа әйбер</item>
+    </plurals>
+</resources>
+"""
+        )
+
+    def test_copy_unit_does_not_share_plural_xml(self) -> None:
+        template = self.StoreClass()
+        template.parse(
+            b"""<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="items">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
+</resources>
+"""
+        )
+        tmpl_unit = template.units[0]
+
+        ar_store = self.StoreClass()
+        ar_store.targetlanguage = "ar"
+        ar_unit = copy(tmpl_unit)
+        assert ar_unit.xmlelement is not tmpl_unit.xmlelement
+        ar_store.addunit(ar_unit, new=True)
+        ar_unit.target = multistring(["z-ar", "1-ar", "2-ar", "f-ar", "m-ar", "o-ar"])
+
+        uk_store = self.StoreClass()
+        uk_store.targetlanguage = "uk"
+        uk_unit = copy(tmpl_unit)
+        assert uk_unit.xmlelement is not tmpl_unit.xmlelement
+        uk_store.addunit(uk_unit, new=True)
+        uk_unit.target = multistring(["1-uk", "f-uk", "m-uk"])
+
+        assert "zero" not in uk_unit.plural_forms
+        assert "two" not in uk_unit.plural_forms
+        assert uk_unit.plural_forms["one"] == "1-uk"
+        assert uk_unit.plural_forms["few"] == "f-uk"
+        assert uk_unit.plural_forms["many"] == "m-uk"
+        assert "o-ar" not in uk_unit.plural_forms.values()
+        assert tmpl_unit.target == multistring(["%1$d item", "%1$d items"])

@@ -81,3 +81,8 @@ def test_gettext_plural_tags() -> None:
     assert data.get_gettext_plural_tags("pt-BR") == ["one", "other"]
     assert data.get_gettext_plural_tags("cy") == ["other", "two"]
     assert data.get_gettext_plural_tags("lv") == ["zero", "one", "other"]
+
+
+def test_tatar_cldr_plural_tags() -> None:
+    assert data.get_cldr_plural_tags("tt") == ["other"]
+    assert data.get_cldr_plural_tags("tat") == ["other"]

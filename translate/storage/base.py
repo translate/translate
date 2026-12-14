@@ -897,6 +897,14 @@ class TranslationUnit:
     def set_state_n(self, value) -> None:
         self._state_n = value
 
+    def copy(self) -> Self:
+        """Return a detached copy of this unit without retaining its store."""
+        memo = {id(self._store): None} if self._store is not None else {}
+        return deepcopy(self, memo)
+
+    def __copy__(self) -> Self:
+        return self.copy()
+
     def infer_state(self) -> None:
         """
         Empty method that should be overridden in sub-classes to infer the
