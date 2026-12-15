@@ -614,7 +614,7 @@ class ArchiveConvertOptionParser(ConvertOptionParser):
             return False
 
         if self.isarchive(options.output, "output"):
-            inputfile = self.openinputfile(options, fullinputpath)
+            inputfile = self._open_conversion_input(options, fullinputpath)
             # TODO: handle writing back to same archive as input/template
             templatefile = self.opentemplatefile(options, fulltemplatepath)
             outputfile = self.openoutputfile(options, fulloutputpath)

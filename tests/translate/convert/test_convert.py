@@ -1,5 +1,6 @@
 import os
 import re
+import sys
 from io import BytesIO
 from itertools import chain
 from types import SimpleNamespace
@@ -153,6 +154,22 @@ class TestConvertCommand:
 
 
 class TestArchiveConvertOptionParser:
+    def test_archive_output_names_stdin(self, monkeypatch) -> None:
+        monkeypatch.setattr(sys, "stdin", BytesIO(b"translated"))
+        seen = []
+
+        def processor(inputfile, outputfile, templatefile):
+            seen.append((inputfile.name, inputfile.read()))
+            return True
+
+        parser = convert.ArchiveConvertOptionParser(
+            {"po": ("txt", processor)}, archiveformats={(None, "output"): object}
+        )
+        parser.outputarchive = SimpleNamespace(openoutputfile=lambda path: BytesIO())
+        options = SimpleNamespace(input=None, output="result.oo", timestamp=False)
+        assert parser.processfile(processor, options, None, "entry.txt", None)
+        assert seen == [("<stdin>.po", b"translated")]
+
     def test_recursiveprocess_closes_input_archive(self, tmp_path) -> None:
         processed = []
 
