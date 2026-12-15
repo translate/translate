@@ -708,6 +708,25 @@ msgstr "Monde."
         assert stdin.readcount == 0
         assert self.read_testfile("translated/page.mdx") == b"# Bonjour\n\nMonde.\n"
 
+    def test_recursive_templates_read_catalog_once(self, monkeypatch) -> None:
+        self.given_mdx_template("template/one.mdx")
+        self.given_mdx_template("template/two.mdx")
+        self.given_translation_file()
+        opened = []
+        original = po2mdx.PO2MDXOptionParser.openinputfile
+
+        def track_input(_parser, options, path):
+            opened.append(path)
+            return original(options, path)
+
+        monkeypatch.setattr(po2mdx.PO2MDXOptionParser, "openinputfile", track_input)
+        self.run_command("translation.po", "translated", template="template")
+        assert len(opened) == 1
+        for page in ("one", "two"):
+            assert (
+                self.read_testfile(f"translated/{page}.mdx") == b"# Bonjour\n\nMonde.\n"
+            )
+
     def test_timestamp_rebuilds_when_a_recursive_template_changes(self) -> None:
         template = "template/page.mdx"
         translated = "translated/page.mdx"

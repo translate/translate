@@ -273,6 +273,22 @@ class ConvertOptionParser(optrecurse.RecursiveOptionParser):
             self.error(str(e))
         self.recursiveprocess(options)
 
+    def _process_template(
+        self, fileprocessor, options, fulloutputpath, fulltemplatepath
+    ):
+        if options.timestamp and _output_is_newer(
+            options.input, fulloutputpath, fulltemplatepath
+        ):
+            return False
+        return self._process_file(
+            fileprocessor,
+            options,
+            options.input,
+            fulloutputpath,
+            fulltemplatepath,
+            None,
+        )
+
     def processfile(
         self, fileprocessor, options, fullinputpath, fulloutputpath, fulltemplatepath
     ):

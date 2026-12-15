@@ -411,6 +411,12 @@ class TestIsValidInputName:
 class TestOpenInputFile:
     """Tests for RecursiveOptionParser.openinputfile."""
 
+    def test_class_call_opens_file(self, tmp_path) -> None:
+        path = tmp_path / "input.po"
+        path.write_bytes(b"hello")
+        with optrecurse.RecursiveOptionParser.openinputfile(None, str(path)) as stream:
+            assert stream.read() == b"hello"
+
     def test_open_existing_file(self, tmp_path) -> None:
         f = tmp_path / "input.txt"
         f.write_bytes(b"test content")
@@ -435,7 +441,7 @@ class TestOpenInputFile:
         fake = BytesIO(b"")
         monkeypatch.setattr(sys, "stdin", fake)
         parser = optrecurse.RecursiveOptionParser({"po": ("txt", None)})
-        result = parser.openinputfile(None, None)
+        result = parser._open_conversion_input(None, None)
         assert result.name == "<stdin>.po"
 
     def test_open_stdin_ambiguous_formats_unnamed(self, monkeypatch) -> None:
@@ -445,7 +451,7 @@ class TestOpenInputFile:
         parser = optrecurse.RecursiveOptionParser(
             {"ini": ("po", None), "isl": ("po", None)}
         )
-        result = parser.openinputfile(None, None)
+        result = parser._open_conversion_input(None, None)
         assert result.name == "<stdin>"
 
     def test_open_stdin_text_fallback(self, monkeypatch) -> None:
