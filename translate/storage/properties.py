@@ -1386,6 +1386,13 @@ class propfile(base.TranslationStore):
 
     UnitClass = propunit
 
+    def addsourceunit(self, source: str) -> propunit:
+        unit = self.UnitClass("", self.personality.name)
+        self.addunit(unit)
+        # Encode only once the unit uses the store's encoding
+        unit.source = source
+        return unit
+
     def addunit(self, unit: base.TranslationUnit) -> None:
         super().addunit(unit)
         if isinstance(unit, proppluralunit):

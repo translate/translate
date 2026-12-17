@@ -1409,6 +1409,27 @@ key=value
         # - every line ends with ";"
         assert bytes(propfile).strip(b"\n\x00") == propsource.strip(b"\n\x00")
 
+    @mark.parametrize(
+        ("personality", "expected"),
+        [
+            ("strings-utf8", b'"key" = "say \\"hi\\"";\n'),
+            ("joomla", b'key="say "_QQ_"hi"_QQ_""\n'),
+        ],
+    )
+    def test_addsourceunit_uses_store_personality(self, personality, expected) -> None:
+        store = properties.propfile(personality=personality)
+        unit = store.addsourceunit('say "hi"')
+        unit.setid("key")
+        assert unit.personality.name == personality
+        assert bytes(store) == expected
+        assert self.propparse(bytes(store), personality).units[0].source == 'say "hi"'
+
+    def test_addsourceunit_uses_store_encoding(self) -> None:
+        store = properties.propfile(personality="gwt", encoding="iso-8859-1")
+        unit = store.addsourceunit("Zkouška")
+        unit.setid("key")
+        assert bytes(store) == b"key=Zkou\\u0161ka\n"
+
     def test_mac_strings_ns_key_no_quotes(self) -> None:
         """Test that NS*Description keys are not quoted in .strings files."""
         propsource = 'NSCameraUsageDescription = "We need camera access";'.encode(
