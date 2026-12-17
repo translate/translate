@@ -23,6 +23,7 @@ from os import PathLike
 from typing import IO, TYPE_CHECKING, Literal
 
 from translate.misc.zipfile_helpers import (
+    ArchiveReader,
     read_archive_members,
     validate_archive_members,
 )
@@ -140,14 +141,13 @@ def copy_idml(
     exclusion_list: Collection[str],
 ) -> zipfile.ZipFile:
     selected = [
-        input_zip.getinfo(name)
-        for name in input_zip.namelist()
-        if name not in exclusion_list
+        info for info in input_zip.infolist() if info.filename not in exclusion_list
     ]
-    validate_archive_members(selected, validate_total_size=False)
+    validate_archive_members(selected)
+    reader = ArchiveReader(input_zip)
     for info in selected:
         if info.is_dir():
             output_zip.writestr(info.filename, b"")
             continue
-        output_zip.writestr(info.filename, input_zip.read(info.filename))
+        output_zip.writestr(info.filename, reader.read(info))
     return output_zip

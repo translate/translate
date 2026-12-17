@@ -14,6 +14,11 @@ subdocuments declared in ``META-INF/manifest.xml``. Missing optional metadata
 or styles members are accepted. Package output preserves member metadata and
 writes the uncompressed ``mimetype`` member first as required by ODF.
 
+ODF and IDML converters read unencrypted ZIP members stored without compression
+or compressed with DEFLATE. Each extraction or template copy reads at most
+64 MiB per member and 128 MiB in total after decompression. Members replaced
+without reading their original contents do not count towards these limits.
+
 Our support is implemented to classify tags as not containing translatable
 text, or as being inline tags inside translatable tags. This approach means
 that new fields added in future versions will automatically be seen as

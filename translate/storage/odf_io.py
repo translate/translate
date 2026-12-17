@@ -29,7 +29,7 @@ from lxml import etree
 
 from translate.misc.xml_helpers import parse_xml
 from translate.misc.zipfile_helpers import (
-    read_archive_members,
+    ArchiveReader,
     validate_archive_members,
 )
 from translate.storage.extraction_limits import ExtractionBudget
@@ -80,16 +80,15 @@ class ODFPackage:
     def close(self) -> None:
         self.archive.close()
 
-    def _manifest_subdocuments(self) -> list[str]:
+    def _manifest_subdocuments(self, reader: ArchiveReader) -> list[str]:
         """Return embedded ODF directory names in manifest order."""
         info = self._infos.get("META-INF/manifest.xml")
         if info is None:
             return []
 
-        validate_archive_members([info])
         if self.budget is not None:
             self.budget.check_xml_bytes(info.file_size)
-        data = self.archive.read(info)
+        data = reader.read(info)
         if self.budget is not None:
             ExtractionBudget(max_elements=self.budget.max_elements).count_elements(data)
         manifest = parse_xml(data, collect_ids=False)
@@ -111,7 +110,9 @@ class ODFPackage:
                 result.append(directory)
         return result
 
-    def _referenced_subdocuments(self, candidates: list[str]) -> list[str]:
+    def _referenced_subdocuments(
+        self, candidates: list[str], reader: ArchiveReader, scanned: dict[str, bytes]
+    ) -> list[str]:
         """Order embedded documents by first reference in the main XML."""
         remaining = set(candidates)
         result: list[str] = []
@@ -121,10 +122,9 @@ class ODFPackage:
             info = self._infos.get(member)
             if info is None:
                 continue
-            validate_archive_members([info])
             if self.budget is not None:
                 self.budget.check_xml_bytes(info.file_size)
-            data = self.archive.read(info)
+            data = scanned[member] = reader.read(info)
             if self.budget is not None:
                 ExtractionBudget(max_elements=self.budget.max_elements).count_elements(
                     data
@@ -145,6 +145,11 @@ class ODFPackage:
 
     def translatable_members(self) -> list[zipfile.ZipInfo]:
         """Return translatable XML members in stable document-reading order."""
+        return self._translatable_members(ArchiveReader(self.archive), {})
+
+    def _translatable_members(
+        self, reader: ArchiveReader, scanned: dict[str, bytes]
+    ) -> list[zipfile.ZipInfo]:
         if not any(member in self._infos for member in ("content.xml", "styles.xml")):
             raise KeyError("ODF package has neither content.xml nor styles.xml")
 
@@ -157,7 +162,9 @@ class ODFPackage:
         if "content.xml" in self._infos:
             names.append("content.xml")
 
-        for directory in self._referenced_subdocuments(self._manifest_subdocuments()):
+        for directory in self._referenced_subdocuments(
+            self._manifest_subdocuments(reader), reader, scanned
+        ):
             names.extend(
                 path
                 for member in ODF_MEMBER_NAMES
@@ -171,33 +178,50 @@ class ODFPackage:
 
     def read_translatable_members(self) -> dict[str, bytes]:
         """Read and validate all translatable XML members."""
-        members = self.translatable_members()
+        reader = ArchiveReader(self.archive)
+        scanned: dict[str, bytes] = {}
+        members = self._translatable_members(reader, scanned)
         if self.budget is not None:
             self.budget.check_xml_bytes(sum(info.file_size for info in members))
-        return read_archive_members(self.archive, members)
+        validate_archive_members(members)
+        return {
+            info.filename: scanned[info.filename]
+            if info.filename in scanned
+            else reader.read(info)
+            for info in members
+        }
 
     def write(self, target: ZipInput, replacements: Mapping[str, bytes]) -> None:
         """Copy the package to target, replacing selected members safely."""
         infos = self.archive.infolist()
-        validate_archive_members(infos, validate_total_size=False)
+        validate_archive_members(
+            info for info in infos if info.filename not in replacements
+        )
         with zipfile.ZipFile(target, "w") as output:
-            mimetype = self._infos.get("mimetype")
-            if mimetype is not None:
-                output.writestr(
-                    _clone_info(mimetype, stored=True),
-                    replacements.get("mimetype", self.archive.read(mimetype)),
-                )
-            for info in infos:
-                if info.filename == "mimetype":
-                    continue
-                cloned = _clone_info(info)
-                if info.is_dir():
-                    output.writestr(cloned, b"")
-                else:
-                    output.writestr(
-                        cloned,
-                        replacements.get(info.filename, self.archive.read(info)),
-                    )
+            _write_members(
+                self.archive, output, infos, replacements, self._infos.get("mimetype")
+            )
+
+
+def _write_members(
+    archive: zipfile.ZipFile,
+    output: zipfile.ZipFile,
+    infos: list[zipfile.ZipInfo],
+    replacements: Mapping[str, bytes],
+    mimetype: zipfile.ZipInfo | None,
+) -> None:
+    ordered = [info for info in infos if info.filename != "mimetype"]
+    if mimetype is not None:
+        ordered.insert(0, mimetype)
+    reader = ArchiveReader(archive)
+    for info in ordered:
+        if info.is_dir():
+            data = b""
+        elif info.filename in replacements:
+            data = replacements[info.filename]
+        else:
+            data = reader.read(info)
+        output.writestr(_clone_info(info, stored=info is mimetype), data)
 
 
 def open_odf(
@@ -215,21 +239,10 @@ def copy_odf(
     selected = [
         info for info in input_zip.infolist() if info.filename not in exclusion_list
     ]
-    validate_archive_members(selected, validate_total_size=False)
+    validate_archive_members(selected)
     mimetype = next(
         (info for info in selected if info.filename == "mimetype"),
         None,
     )
-    if mimetype is not None:
-        output_zip.writestr(
-            _clone_info(mimetype, stored=True),
-            input_zip.read(mimetype),
-        )
-    for info in selected:
-        if info.filename == "mimetype":
-            continue
-        if info.is_dir():
-            output_zip.writestr(_clone_info(info), b"")
-            continue
-        output_zip.writestr(_clone_info(info), input_zip.read(info))
+    _write_members(input_zip, output_zip, selected, {}, mimetype)
     return output_zip
