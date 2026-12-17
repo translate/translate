@@ -43,6 +43,7 @@ from translate.filters.decorators import cosmetic, critical, extraction, functio
 # (see https://developer.apple.com/library/mac/documentation/Cocoa/Conceptual/Strings/Articles/formatSpecifiers.html)
 printf_pat = re.compile(
     r"""
+        (?!(?<=\d)%-[^\W\d_])       # not a suffix of a number, like 100%-osan
         %(                          # initial %
         (?P<boost_ord>\d+)%         # boost::format style variable order, like %1%
         |

@@ -19,6 +19,14 @@ def test_printf() -> None:
         "... lomuntu osebenzisa i-%. I-100s e-100s:",
     )
     assert passes(stdchecker.printf, "%dMB", "%d MG")
+    # Suffixes attached to a number with a hyphen are not variables
+    assert passes(
+        stdchecker.printf,
+        "However they are 100% accurate.",
+        "Mindazonáltal ez 100%-osan pontos.",
+    )
+    assert passes(stdchecker.printf, "100% of %s", "100%-a a %s")
+    assert fails(stdchecker.printf, "I am %s", "Ek is %-s %-d")
     # Reordering
     assert passes(
         stdchecker.printf, "String %s and number %d", "String %1$s en nommer %2$d"
