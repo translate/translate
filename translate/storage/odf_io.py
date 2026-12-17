@@ -68,6 +68,12 @@ class ODFPackage:
         self, source: ZipInput, *, budget: ExtractionBudget | None = None
     ) -> None:
         self.archive = zipfile.ZipFile(source, "r")
+        if budget is not None:
+            try:
+                budget.check_archive(self.archive.infolist())
+            except Exception:
+                self.archive.close()
+                raise
         self._infos = {info.filename: info for info in self.archive.infolist()}
         self.budget = budget
 
@@ -145,7 +151,9 @@ class ODFPackage:
 
     def translatable_members(self) -> list[zipfile.ZipInfo]:
         """Return translatable XML members in stable document-reading order."""
-        return self._translatable_members(ArchiveReader(self.archive), {})
+        return self._translatable_members(
+            ArchiveReader(self.archive, budget=self.budget), {}
+        )
 
     def _translatable_members(
         self, reader: ArchiveReader, scanned: dict[str, bytes]
@@ -178,12 +186,12 @@ class ODFPackage:
 
     def read_translatable_members(self) -> dict[str, bytes]:
         """Read and validate all translatable XML members."""
-        reader = ArchiveReader(self.archive)
+        reader = ArchiveReader(self.archive, budget=self.budget)
         scanned: dict[str, bytes] = {}
         members = self._translatable_members(reader, scanned)
         if self.budget is not None:
             self.budget.check_xml_bytes(sum(info.file_size for info in members))
-        validate_archive_members(members)
+        validate_archive_members(members, budget=self.budget)
         return {
             info.filename: scanned[info.filename]
             if info.filename in scanned
@@ -195,16 +203,21 @@ class ODFPackage:
         """Copy the package to target, replacing selected members safely."""
         infos = self.archive.infolist()
         validate_archive_members(
-            info for info in infos if info.filename not in replacements
+            (info for info in infos if info.filename not in replacements),
+            budget=self.budget,
         )
         with zipfile.ZipFile(target, "w") as output:
             _write_members(
-                self.archive, output, infos, replacements, self._infos.get("mimetype")
+                ArchiveReader(self.archive, budget=self.budget),
+                output,
+                infos,
+                replacements,
+                self._infos.get("mimetype"),
             )
 
 
 def _write_members(
-    archive: zipfile.ZipFile,
+    reader: ArchiveReader,
     output: zipfile.ZipFile,
     infos: list[zipfile.ZipInfo],
     replacements: Mapping[str, bytes],
@@ -213,7 +226,7 @@ def _write_members(
     ordered = [info for info in infos if info.filename != "mimetype"]
     if mimetype is not None:
         ordered.insert(0, mimetype)
-    reader = ArchiveReader(archive)
+    output.comment = reader.archive.comment
     for info in ordered:
         if info.is_dir():
             data = b""
@@ -235,14 +248,20 @@ def copy_odf(
     input_zip: zipfile.ZipFile,
     output_zip: zipfile.ZipFile,
     exclusion_list: Collection[str],
+    *,
+    budget: ExtractionBudget | None = None,
 ) -> zipfile.ZipFile:
+    if budget is not None:
+        budget.check_archive(input_zip.infolist())
     selected = [
         info for info in input_zip.infolist() if info.filename not in exclusion_list
     ]
-    validate_archive_members(selected)
+    validate_archive_members(selected, budget=budget)
     mimetype = next(
         (info for info in selected if info.filename == "mimetype"),
         None,
     )
-    _write_members(input_zip, output_zip, selected, {}, mimetype)
+    _write_members(
+        ArchiveReader(input_zip, budget=budget), output_zip, selected, {}, mimetype
+    )
     return output_zip

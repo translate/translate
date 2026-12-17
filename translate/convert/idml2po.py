@@ -21,14 +21,17 @@
 from translate.convert import convert
 from translate.misc.xml_helpers import parse_xml
 from translate.storage import factory
+from translate.storage.extraction_limits import ExtractionBudget
 from translate.storage.idml import iter_text_runs, open_idml
 
 
-def convert_idml(inputfile, outputfile, template) -> bool:
+def convert_idml(
+    inputfile, outputfile, template, *, budget: ExtractionBudget | None = None
+) -> bool:
     """Convert an IDML package to PO."""
     store = factory.getobject(outputfile)
 
-    for filename, data in open_idml(inputfile).items():
+    for filename, data in open_idml(inputfile, budget=budget).items():
         tree = parse_xml(data).getroottree()
         for context, source, _, _ in iter_text_runs(filename, tree):
             unit = store.addsourceunit(source)

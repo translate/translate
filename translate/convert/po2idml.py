@@ -22,6 +22,7 @@ strings in the IDML template. It creates a new IDML file using the translations
 of the PO file.
 """
 
+import copy
 from functools import partial
 from io import BytesIO
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -31,6 +32,7 @@ from lxml import etree
 from translate.convert import convert
 from translate.misc.xml_helpers import parse_xml
 from translate.storage import factory
+from translate.storage.extraction_limits import ExtractionBudget
 from translate.storage.idml import (
     INLINE_ELEMENTS,
     NO_TRANSLATE_ELEMENTS,
@@ -47,7 +49,9 @@ from translate.storage.xml_extract.generate import (
 from translate.storage.xml_extract.unit_tree import XPathTree, build_unit_tree
 
 
-def translate_idml(template, input_file, translatable_files):
+def translate_idml(
+    template, input_file, translatable_files, *, budget: ExtractionBudget | None = None
+):
     def load_dom_trees(template):
         """
         Return a dict with translatable files in the template IDML package.
@@ -55,7 +59,7 @@ def translate_idml(template, input_file, translatable_files):
         The keys are the filenames inside the IDML package, and the values are
         the etrees for each of those translatable files.
         """
-        idml_data = open_idml(template)
+        idml_data = open_idml(template, budget=budget)
         return {
             filename: parse_xml(data, strip_cdata=False).getroottree()
             for filename, data in idml_data.items()
@@ -135,41 +139,44 @@ def translate_idml(template, input_file, translatable_files):
     return translate_dom_trees(unit_trees, dom_trees)
 
 
-def write_idml(template_zip, output_file, dom_trees) -> None:
+def write_idml(
+    template_zip, output_file, dom_trees, *, budget: ExtractionBudget | None = None
+) -> None:
     """Write the translated IDML package."""
-    output_zip = ZipFile(output_file, "w", compression=ZIP_DEFLATED)
+    if budget is not None:
+        budget.check_archive(template_zip.infolist())
+    with ZipFile(output_file, "w", compression=ZIP_DEFLATED) as output_zip:
+        copy_idml(template_zip, output_zip, dom_trees.keys(), budget=budget)
+        for filename, dom_tree in dom_trees.items():
+            try:
+                info = copy.copy(template_zip.getinfo(filename))
+            except KeyError:
+                info = filename
+            output_zip.writestr(
+                info,
+                etree.tostring(
+                    dom_tree,
+                    encoding="UTF-8",
+                    xml_declaration=True,
+                    standalone="yes",  # ty:ignore[invalid-argument-type]
+                ),
+            )
 
-    # Copy the IDML package.
-    output_zip = copy_idml(template_zip, output_zip, dom_trees.keys())
 
-    # Replace the translated files in the IDML package.
-    for filename, dom_tree in dom_trees.items():
-        output_zip.writestr(
-            filename,
-            etree.tostring(
-                dom_tree,
-                encoding="UTF-8",
-                xml_declaration=True,
-                standalone="yes",  # ty:ignore[invalid-argument-type]
-            ),
-        )
-
-
-def convertpo(input_file, output_file, template) -> bool:
+def convertpo(
+    input_file, output_file, template, *, budget: ExtractionBudget | None = None
+) -> bool:
     """Create a translated IDML using an IDML template and a PO file."""
-    # Now proceed with the conversion.
-    template_zip = ZipFile(template, "r")
-
-    translatable_files = [
-        filename
-        for filename in template_zip.namelist()
-        if filename.startswith("Stories/")
-    ]
-
-    po_data = input_file.read()
-    dom_trees = translate_idml(template, BytesIO(po_data), translatable_files)
-
-    write_idml(template_zip, output_file, dom_trees)
+    with ZipFile(template, "r") as template_zip:
+        translatable_files = (
+            info.filename
+            for info in template_zip.infolist()
+            if info.filename.startswith("Stories/") and not info.is_dir()
+        )
+        dom_trees = translate_idml(
+            template, BytesIO(input_file.read()), translatable_files, budget=budget
+        )
+        write_idml(template_zip, output_file, dom_trees, budget=budget)
     output_file.close()
     return True
 

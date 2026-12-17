@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import copy
 import zipfile
 from os import PathLike
 from typing import IO, TYPE_CHECKING, Literal
@@ -93,12 +94,14 @@ def open_idml(
     filename: ZipInput, *, budget: ExtractionBudget | None = None
 ) -> dict[str, bytes]:
     with zipfile.ZipFile(filename, "r") as z:
+        if budget is not None:
+            budget.check_archive(z.infolist())
         selected = [
             info for info in z.infolist() if info.filename.startswith("Stories/")
         ]
         if budget is not None:
             budget.check_xml_bytes(sum(info.file_size for info in selected))
-        return read_archive_members(z, selected)
+        return read_archive_members(z, selected, budget=budget)
 
 
 def iter_text_runs(
@@ -139,15 +142,18 @@ def copy_idml(
     input_zip: zipfile.ZipFile,
     output_zip: zipfile.ZipFile,
     exclusion_list: Collection[str],
+    *,
+    budget: ExtractionBudget | None = None,
 ) -> zipfile.ZipFile:
+    if budget is not None:
+        budget.check_archive(input_zip.infolist())
     selected = [
         info for info in input_zip.infolist() if info.filename not in exclusion_list
     ]
-    validate_archive_members(selected)
-    reader = ArchiveReader(input_zip)
+    validate_archive_members(selected, budget=budget)
+    reader = ArchiveReader(input_zip, budget=budget)
+    output_zip.comment = input_zip.comment
     for info in selected:
-        if info.is_dir():
-            output_zip.writestr(info.filename, b"")
-            continue
-        output_zip.writestr(info.filename, reader.read(info))
+        data = b"" if info.is_dir() else reader.read(info)
+        output_zip.writestr(copy.copy(info), data)
     return output_zip
