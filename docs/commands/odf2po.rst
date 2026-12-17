@@ -31,5 +31,4 @@ types, and parent placeables, and can reorder siblings. Literal ampersands
 and angle brackets in translation text are escaped as needed. Empty and
 whitespace-only targets retain the template text. A target consisting only of
 the source placeables can intentionally clear the text while preserving the
-inline elements. ``po2odf`` skips fuzzy translations. The same fragment rules
-apply to ``po2idml``.
+inline elements. ``po2odf`` skips fuzzy translations.
