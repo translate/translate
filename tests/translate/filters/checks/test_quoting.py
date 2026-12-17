@@ -554,3 +554,89 @@ def test_persian_guillemet_direction() -> None:
     assert fails(checker.singlequoting, "Save 'File'", "Save »File»")
     assert passes(checker.singlequoting, "Save 'File'", "Save «File»")
     assert passes(checker.singlequoting, "Save 'File'", "Save ‘File’")
+
+
+def test_persian_preexisting_guillemets_are_judged_by_doublequoting() -> None:
+    """
+    Guillemets the source already had are not delegated away.
+
+    The doublequoting bypass only covers guillemets that punctuation
+    translation created from single quotes. When the source has
+    guillemets of its own, a translation that drops them fails
+    doublequoting, even when the apostrophe of a word inside markup
+    keeps singlequoting from entering its family comparison.
+    """
+    checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fa"))
+
+    assert fails(
+        checker.doublequoting,
+        "<b>John</b>'s 'file' is in «folder».",
+        "<b>John</b>'s 'file' is in folder.",
+    )
+    assert passes(
+        checker.doublequoting,
+        "<b>John</b>'s 'file' is in «folder».",
+        "<b>John</b>'s 'file' is in «folder».",
+    )
+    # Created guillemets are still delegated to singlequoting.
+    assert passes(checker.doublequoting, "Save 'File'", "Save File")
+
+
+def test_french_grammatical_curly_apostrophes_are_not_quotations() -> None:
+    """
+    A possessive or elided ’ is not a closing quotation mark.
+
+    users’ ends a word without closing any quotation, and the elision
+    in l’« assistant » opens none either: neither may enter the
+    quote-family counts as a closing mark.
+    """
+    checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fr"))
+
+    assert passes(
+        checker.singlequoting,
+        "Open users’ 'files'.",
+        "Ouvrez les « fichiers » des utilisateurs.",
+    )
+    assert passes(
+        checker.singlequoting,
+        "Open the 'assistant'.",
+        "Ouvrez l’« assistant ».",
+    )
+    # A ’ that really closes a ‘ quotation still counts.
+    assert passes(checker.singlequoting, "Open the 'files'.", "Ouvrez ‘files’.")
+    assert fails(checker.singlequoting, "Open the 'files'.", "Ouvrez ‘files.")
+    # A possessive inside a “ ” rendering is grammatical too: it does
+    # not close the double quotes, on either side of the comparison.
+    assert passes(
+        checker.singlequoting,
+        "'les fichiers des users’ ici'",
+        "“les fichiers des users’ ici”",
+    )
+
+
+def test_plain_text_quotes_are_not_attribute_values() -> None:
+    """
+    Quotes in plain text are not attribute values without '='.
+
+    In a<b and "x > y" the quote-aware tag match must not treat the
+    quotation as an attribute value: the span ends at the first '>',
+    the quotes stay visible, and dropping them fails doublequoting.
+    """
+    stdchecker = checks.StandardChecker()
+
+    assert fails(
+        stdchecker.doublequoting,
+        'Compare a<b and "x > y" and c>d.',
+        "Compare a<b and x > y and c>d.",
+    )
+    assert passes(
+        stdchecker.doublequoting,
+        'Compare a<b and "x > y" and c>d.',
+        'Compare a<b and "x > y" and c>d.',
+    )
+    # A real attribute value holding '>' is still one tag.
+    assert passes(
+        stdchecker.doublequoting,
+        'Use <span title="a > b">help</span> and "quote".',
+        'Use <span title="a > b">help</span> and "quote".',
+    )

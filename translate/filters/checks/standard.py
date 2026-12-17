@@ -60,10 +60,39 @@ printf_pat = re.compile(
 
 anonvar_re = re.compile(r"^{[0-9]*}$")
 
-# A curly apostrophe between two word characters is an elision or a
-# possessive (l’utilisateur), not a quotation mark, mirroring what
-# filterwordswithpunctuation() does for the ASCII apostrophe.
-curlyapostrophe_re = re.compile(r"(?<=\w)’(?=\w)")
+
+def filtercurlyapostrophes(text: str) -> str:
+    """
+    Remove the curly apostrophes that are not quotation marks.
+
+    An apostrophe inside a word (l’utilisateur) or at its end is an
+    elision or a possessive: users’ carries no quotation, and neither
+    does the elision in l’« assistant ». A trailing ’ only quotes when
+    it closes an opening ‘ seen earlier in the same string, as in
+    ‘files’; it never closes “ or « (those close with ” and »), so a
+    possessive inside such a pair is grammatical on both sides of the
+    comparison and is removed like the in-word ones.
+    """
+    chars: list[str] = []
+    openings = 0
+    for pos, char in enumerate(text):
+        if char == "‘":
+            openings += 1
+        elif char == "’":
+            before = text[pos - 1] if pos else ""
+            after = text[pos + 1] if pos + 1 < len(text) else ""
+            if before.isalnum() or before == "_":
+                if after.isalnum() or after == "_":
+                    continue
+                if openings:
+                    openings -= 1
+                else:
+                    continue
+            elif openings:
+                openings -= 1
+        chars.append(char)
+    return "".join(chars)
+
 
 # Quotation marks other than the ASCII single quote. punctranslate()
 # turns paired ', " and “” into «» for some languages, so these are
@@ -283,10 +312,8 @@ class StandardChecker(TranslationChecker):
         # translation created guillemets from single quotes, in the
         # raw text or in the stripped text.
         stripped = self.filterxml(source)
-        source_naked = curlyapostrophe_re.sub("", stripped)
-        str1_naked = curlyapostrophe_re.sub(
-            "", self.config.lang.punctranslate(stripped)
-        )
+        source_naked = filtercurlyapostrophes(stripped)
+        str1_naked = filtercurlyapostrophes(self.config.lang.punctranslate(stripped))
         if guillemets_created(source, str1) or guillemets_created(
             source_naked, str1_naked
         ):
@@ -306,7 +333,7 @@ class StandardChecker(TranslationChecker):
             # Escaped and doubled apostrophes are left untouched by
             # the conversion, so their counts must match as well, as
             # they do in the plain comparison below.
-            str2_naked = curlyapostrophe_re.sub("", self.filterxml(str2))
+            str2_naked = filtercurlyapostrophes(self.filterxml(str2))
             if (
                 helpers.countmatch(str1_naked, str2_naked, "'")
                 and helpers.countsmatch(str1_naked, str2_naked, ("''", "\\'"))
@@ -362,11 +389,18 @@ class StandardChecker(TranslationChecker):
                 or guard_str1.count("»") > guard_source.count("»")
             )
         ):
-            # The source has no double quotes, so the guillemets in the
-            # converted source came from single quotes. Those are not
-            # double quoting: singlequoting() is the check that judges
-            # them, so there is nothing for this check to fail here.
-            return True
+            # The source has no double quotes, so the guillemets the
+            # conversion created came from single quotes. Those are
+            # not double quoting: singlequoting() is the check that
+            # judges them. Guillemets the source already had are this
+            # check's own, though: the translation must keep at least
+            # those, in each direction, whatever it does with the
+            # created ones.
+            if str2.count("«") >= source.count("«") and str2.count("»") >= source.count(
+                "»"
+            ):
+                return True
+            raise FilterFailure("Different quotation marks")
 
         if helpers.countsmatch(str1, str2, ('"', '""', '\\"', "«", "»", "“", "”")):
             return True

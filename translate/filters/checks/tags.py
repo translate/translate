@@ -50,17 +50,21 @@ property_re = re.compile(
 # text. The comment alternative cannot contain '--', so it always
 # ends at the first closing delimiter.
 #
-# If a quote in an element tag is never closed, the quote-aware match
-# fails and the last alternative matches the tag up to the first '>'
-# instead, like the original expression did: malformed markup then
-# stays visible to the checks instead of leaking into the text.
+# A quote only opens an attribute value when it follows '=' (with
+# optional whitespace): a quote anywhere else in the span is text that
+# merely looks like markup (e.g. a<b and "x > y"), and treating it as a
+# value delimiter would hide it from the checks. Without a quoted
+# value, the quote-aware match fails and the last alternative matches
+# the tag up to the first '>' instead, like the original expression
+# did: malformed markup then stays visible to the checks instead of
+# leaking into the text.
 #
 # Placeholder tags in translation content can start with a digit
 # (<1>, </1>), so a digit may start a name too, as the original
 # expression accepted.
 _name_start = r"(?:[^\W_]|[_:/])"
 tag_re = re.compile(
-    rf"""<{_name_start}(?:[^>"'<]|"[^"<]*"|'[^'<]*')*>"""
+    rf"""<{_name_start}(?:[^>"'<]|\s*=\s*"[^"<]*"|\s*=\s*'[^'<]*')*>"""
     rf"""|<!--(?:[^-]|-(?!-))*-->"""
     rf"""|<[!?][^>]*>"""
     rf"""|<{_name_start}[^>]*>"""
