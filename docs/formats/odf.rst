@@ -15,9 +15,11 @@ or styles members are accepted. Package output preserves member metadata and
 writes the uncompressed ``mimetype`` member first as required by ODF.
 
 ODF and IDML converters read unencrypted ZIP members stored without compression
-or compressed with DEFLATE. Each extraction or template copy reads at most
+or compressed with DEFLATE. By default, each extraction or template copy reads at most
 64 MiB per member and 128 MiB in total after decompression. Members replaced
-without reading their original contents do not count towards these limits.
+without reading their original contents do not count towards these default limits.
+Python callers can also set :ref:`document-package-limits` covering all source
+members, including images and other files without translatable text.
 
 Our support is implemented to classify tags as not containing translatable
 text, or as being inline tags inside translatable tags. This approach means
