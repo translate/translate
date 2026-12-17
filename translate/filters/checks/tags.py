@@ -54,7 +54,11 @@ property_re = re.compile(
 # fails and the last alternative matches the tag up to the first '>'
 # instead, like the original expression did: malformed markup then
 # stays visible to the checks instead of leaking into the text.
-_name_start = r"(?:[^\W\d_]|[_:/])"
+#
+# Placeholder tags in translation content can start with a digit
+# (<1>, </1>), so a digit may start a name too, as the original
+# expression accepted.
+_name_start = r"(?:[^\W_]|[_:/])"
 tag_re = re.compile(
     rf"""<{_name_start}(?:[^>"'<]|"[^"<]*"|'[^'<]*')*>"""
     rf"""|<!--(?:[^-]|-(?!-))*-->"""

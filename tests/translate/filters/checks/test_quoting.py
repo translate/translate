@@ -509,3 +509,48 @@ def test_quoting_comment_with_quoted_gt() -> None:
         'Open "File" now',
         '<!-- "x > y" --> <!-- "p > q" --> Open File now',
     )
+
+
+def test_persian_quoting_with_gt_in_spaced_attribute() -> None:
+    """
+    A '>' inside a spaced attribute value is not a quotation mark.
+
+    punctranslate() does not protect attribute values when the '='
+    is surrounded by spaces, so it turns the attribute quotes into
+    guillemets as well. The converted value must not leak into the
+    text the quoting checks judge.
+    """
+    checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fa"))
+
+    assert passes(
+        checker.singlequoting,
+        "Use 'file' <span title = \"a > b\">help</span>",
+        'Use «file» <span title = "a > b">help</span>',
+    )
+    assert passes(
+        checker.doublequoting,
+        "Use 'file' <span title = \"a > b\">help</span>",
+        'Use «file» <span title = "a > b">help</span>',
+    )
+    # A translation that really drops the quotes must still fail.
+    assert fails(
+        checker.singlequoting,
+        "Use 'file' <span title = \"a > b\">help</span>",
+        'Use file <span title = "a > b">help</span>',
+    )
+
+
+def test_persian_guillemet_direction() -> None:
+    """
+    A closing guillemet may not be replaced by an opening one.
+
+    A converted pair may be rendered with any of the typographic
+    marks, but the balance of opening and closing marks is judged:
+    «File« has two opening marks and no closing one.
+    """
+    checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fa"))
+
+    assert fails(checker.singlequoting, "Save 'File'", "Save «File«")
+    assert fails(checker.singlequoting, "Save 'File'", "Save »File»")
+    assert passes(checker.singlequoting, "Save 'File'", "Save «File»")
+    assert passes(checker.singlequoting, "Save 'File'", "Save ‘File’")

@@ -318,3 +318,16 @@ def test_xmltags_checks_attributes_after_ignored_attribute() -> None:
         '<img width="400" src="a.jpg">',
         '<img width="500" src="b.jpg">',
     )
+
+
+def test_xmltags_numeric_placeholder_tags() -> None:
+    """
+    Placeholder tags can start with a digit (<1>, </1>).
+
+    Dropping the opening tag or changing its number is reported,
+    just like for named tags.
+    """
+    stdchecker = checks.StandardChecker()
+    assert passes(stdchecker.xmltags, "Click <1>here</1>", "Click <1>here</1>")
+    assert fails(stdchecker.xmltags, "Click <1>here</1>", "Click <2>here</1>")
+    assert fails(stdchecker.xmltags, "Click <1>here</1>", "Click here</1>")

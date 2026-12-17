@@ -70,6 +70,15 @@ curlyapostrophe_re = re.compile(r"(?<=\w)’(?=\w)")
 # the marks a translation may use to render a converted pair.
 quotationmarks = '"“”‘’«»'
 
+# The directional members of quotationmarks. A converted pair has an
+# opening and a closing mark; a translation may render the pair with
+# any of the marks, but the balance of opening and closing marks may
+# not change: a closing mark may not turn into an opening one (or the
+# other way round). The ASCII double quote is directionless and can
+# stand in for either side of a pair, so it only counts in the total.
+openingmarks = "“‘«"
+closingmarks = "”’»"
+
 
 def guillemets_created(before: str, after: str) -> bool:
     """Whether punctuation translation created guillemets from single quotes."""
@@ -263,15 +272,21 @@ class StandardChecker(TranslationChecker):
         # Judge the guillemet comparison below on the text with markup
         # stripped, as doublequoting() does: quotes inside tag
         # attributes are not quotation marks and must not be counted
-        # on either side. The comparison is needed whenever
-        # punctuation translation created guillemets from single
-        # quotes, in the raw text or in the stripped text: with
-        # markup, the two can differ, because the conversion can turn
-        # attribute quotes into guillemets (e.g. <a href = 'http'>,
-        # where the spaces defeat its attribute protection) even
-        # though they are not quotation marks.
-        source_naked = curlyapostrophe_re.sub("", self.filterxml(source))
-        str1_naked = curlyapostrophe_re.sub("", self.filterxml(str1))
+        # on either side. The stripped view of the converted source is
+        # made by converting the stripped text, not by stripping the
+        # converted text: the conversion can turn attribute quotes
+        # into guillemets (e.g. <a href = 'http'>, where the spaces
+        # defeat its attribute protection), and a converted value
+        # holding '>' would then break the tag match and leak the
+        # rest of the value into the text as if it were a quotation
+        # mark. The comparison is needed whenever punctuation
+        # translation created guillemets from single quotes, in the
+        # raw text or in the stripped text.
+        stripped = self.filterxml(source)
+        source_naked = curlyapostrophe_re.sub("", stripped)
+        str1_naked = curlyapostrophe_re.sub(
+            "", self.config.lang.punctranslate(stripped)
+        )
         if guillemets_created(source, str1) or guillemets_created(
             source_naked, str1_naked
         ):
@@ -285,7 +300,8 @@ class StandardChecker(TranslationChecker):
             # converted pair with any of the typographic marks («»,
             # “” or ‘’) or keep the double quotes the source had.
             # What it may not do is change the number of quotation
-            # marks, keep single quotes the conversion removed, or
+            # marks or their balance of opening and closing marks,
+            # keep single quotes the conversion removed, or
             # introduce ASCII double quotes the source did not have.
             # Escaped and doubled apostrophes are left untouched by
             # the conversion, so their counts must match as well, as
@@ -296,6 +312,10 @@ class StandardChecker(TranslationChecker):
                 and helpers.countsmatch(str1_naked, str2_naked, ("''", "\\'"))
                 and sum(str1_naked.count(mark) for mark in quotationmarks)
                 == sum(str2_naked.count(mark) for mark in quotationmarks)
+                and sum(str1_naked.count(mark) for mark in openingmarks)
+                - sum(str1_naked.count(mark) for mark in closingmarks)
+                == sum(str2_naked.count(mark) for mark in openingmarks)
+                - sum(str2_naked.count(mark) for mark in closingmarks)
                 and str2_naked.count('"') <= source_naked.count('"')
             ):
                 return True
