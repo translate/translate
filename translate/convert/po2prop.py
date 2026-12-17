@@ -194,9 +194,10 @@ class reprop:
         returnline = ""
         # handle multiline msgid if we're in one
         if self.inmultilinemsgid:
-            msgid = quote.rstripeol(line).strip()
-            # see if there's more
-            self.inmultilinemsgid = properties.is_line_continuation(msgid)
+            # see if there's more; trailing whitespace is part of the value
+            self.inmultilinemsgid = properties.is_line_continuation(
+                quote.rstripeol(line)
+            )
             # if we're echoing...
             if self.inecho:
                 returnline = line

@@ -396,6 +396,21 @@ next=Weiter
         propfile = self.merge2prop(proptemplate, posource)
         assert propfile == propexpected
 
+    def test_merging_multiline_ending_in_escaped_space(self) -> None:
+        """Check that a continuation line ending in an escaped space ends the value."""
+        posource = """#: greeting
+msgid "Hello world "
+msgstr "Hallo Welt"
+
+#: next
+msgid "Next"
+msgstr "Weiter"
+"""
+        proptemplate = "greeting=Hello \\\n    world\\ \nnext=Next\n"
+        propexpected = "greeting=Hallo Welt\nnext=Weiter\n"
+        propfile = self.merge2prop(proptemplate, posource)
+        assert propfile == propexpected
+
     def test_merging_untranslated_comments(self) -> None:
         """Check merging untranslated entries with comments."""
         posource = """#: prop\nmsgid "value"\nmsgstr ""\n"""
