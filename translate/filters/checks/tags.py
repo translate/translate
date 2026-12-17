@@ -59,12 +59,21 @@ property_re = re.compile(
 # did: malformed markup then stays visible to the checks instead of
 # leaking into the text.
 #
+# The alternatives are told apart by the first non-space character,
+# and whitespace rides at the head of each alternative (and once
+# more after the group), so a run of whitespace has a single
+# possible owner and the engine never retries segments in
+# combination: '=' either leads a quoted value or, when no quoted
+# value follows (the lookahead), stands alone. When a quote follows
+# '=' but the value is never closed, no alternative matches at the
+# '=' and the span fails there at once.
+#
 # Placeholder tags in translation content can start with a digit
 # (<1>, </1>), so a digit may start a name too, as the original
 # expression accepted.
 _name_start = r"(?:[^\W_]|[_:/])"
 tag_re = re.compile(
-    rf"""<{_name_start}(?:[^>"'<]|\s*=\s*"[^"<]*"|\s*=\s*'[^'<]*')*>"""
+    rf"""<{_name_start}(?:\s*(?:[^>"'<=\s]|=\s*"[^"<]*"|=\s*'[^'<]*'|=(?!\s*["'])))*\s*>"""
     rf"""|<!--(?:[^-]|-(?!-))*-->"""
     rf"""|<[!?][^>]*>"""
     rf"""|<{_name_start}[^>]*>"""

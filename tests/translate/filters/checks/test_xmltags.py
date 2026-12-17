@@ -331,3 +331,17 @@ def test_xmltags_numeric_placeholder_tags() -> None:
     assert passes(stdchecker.xmltags, "Click <1>here</1>", "Click <1>here</1>")
     assert fails(stdchecker.xmltags, "Click <1>here</1>", "Click <2>here</1>")
     assert fails(stdchecker.xmltags, "Click <1>here</1>", "Click here</1>")
+
+
+def test_filterxml_many_values_then_unclosed_quote() -> None:
+    """
+    A span with many attribute values followed by an unclosed quote
+    is stripped in a single pass.
+
+    The tag match fails at the unclosed quote and falls back to the
+    first '>'; the earlier values must not be retried in combination
+    (that took unbounded time on the overlapping expression).
+    """
+    stdchecker = checks.StandardChecker()
+    source = "<a" + ' = "v"' * 50 + ' = "unclosed>Click here'
+    assert stdchecker.filterxml(source) == "Click here"
