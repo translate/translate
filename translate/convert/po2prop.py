@@ -196,7 +196,7 @@ class reprop:
         if self.inmultilinemsgid:
             msgid = quote.rstripeol(line).strip()
             # see if there's more
-            self.inmultilinemsgid = msgid[-1:] == "\\"
+            self.inmultilinemsgid = properties.is_line_continuation(msgid)
             # if we're echoing...
             if self.inecho:
                 returnline = line
@@ -206,7 +206,7 @@ class reprop:
         else:
             line = quote.rstripeol(line)
             delimiter_char, delimiter_pos = self.personality.find_delimiter(line)
-            if quote.rstripeol(line)[-1:] == "\\":
+            if properties.is_line_continuation(line):
                 self.inmultilinemsgid = True
             if delimiter_pos == -1:
                 key = self.personality.key_strip(line)
