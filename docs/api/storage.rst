@@ -31,6 +31,8 @@ for ``translate_idml()`` and ``write_idml()``, or for ``translate_odf()`` and
 ``write_odf()``. Each operation checks the package independently of XML
 extraction counters.
 
+.. autoclass:: translate.storage.extraction_limits.ExtractionBudget
+
 Editing existing units
 ----------------------
 

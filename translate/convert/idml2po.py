@@ -32,8 +32,13 @@ def convert_idml(
     store = factory.getobject(outputfile)
 
     for filename, data in open_idml(inputfile, budget=budget).items():
+        if budget is not None:
+            budget.add_xml_bytes(len(data))
+            budget.count_elements(data)
         tree = parse_xml(data).getroottree()
         for context, source, _, _ in iter_text_runs(filename, tree):
+            if budget is not None:
+                budget.count_unit()
             unit = store.addsourceunit(source)
             unit.setcontext(context)
             unit.addlocation(filename)
