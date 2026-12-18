@@ -748,3 +748,95 @@ def test_french_possessive_inside_curly_quotes() -> None:
     # The ’ that really closes a ‘ quotation still counts.
     assert passes(checker.singlequoting, "Open the 'files'.", "Ouvrez ‘files’.")
     assert fails(checker.singlequoting, "Open the 'files'.", "Ouvrez ‘files.")
+
+
+def test_quoting_mismatched_leftover_rendered_paired() -> None:
+    """
+    A target that pairs up the source's mismatched leftovers passes.
+
+    The converted source can leave an opening mark of one family
+    unclosed and a closing mark of another («note”): two half pairs.
+    Rendering them as the pair they belong to («note») repairs the
+    marks instead of changing the structure, as the base check
+    judged by counts. Leaving the same mismatch in the target is
+    the same structure too; crossing a pair the source completed
+    (‘File») still fails.
+    """
+    checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fa"))
+
+    assert passes(
+        checker.singlequoting, "Save 'File' and «note”", "Save «File» and «note»"
+    )
+    assert passes(
+        checker.singlequoting, "Save 'File' and «note”", "Save «File» and ‘note’"
+    )
+    assert passes(
+        checker.singlequoting, "Save 'File' and «note”", "Save «File» and “note»"
+    )
+    assert fails(checker.singlequoting, "Save 'File'", "Save ‘File»")
+
+
+def test_quoting_backwards_pair_nested_three_levels() -> None:
+    """
+    The forwards/backwards symmetry holds at three levels of nesting.
+
+    A backwards pair nested inside two forwards pairs («A “B »C« D” E»)
+    has the same structure as its mirror image, as a backwards pair
+    nested in one pair does. Unpaired marks crossed between families
+    («a» and »b« and “c for »b “c «) read the same way; a target that
+    pairs up what the source left crossed in a different order still
+    fails.
+    """
+    checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fa"))
+
+    assert passes(checker.singlequoting, "«A ‘B 'C' D’ E»", "«A “B »C« D” E»")
+    assert passes(checker.singlequoting, "«A ‘B 'C' D’ E»", "»A “B «C» D” E«")
+    assert passes(checker.singlequoting, "«A ‘B 'C' D’ E»", "«A «B »C« D» E»")
+    assert passes(
+        checker.singlequoting,
+        "Save 'a' and »b “c «",
+        "Save «a» and »b« and “c",
+    )
+    assert fails(
+        checker.singlequoting,
+        "Save 'a' and »b “c «",
+        "Save «a» and “b «c »",
+    )
+
+
+def test_quoting_many_unpaired_closing_marks() -> None:
+    """A long run of unpaired closing marks is judged, not timed out."""
+    checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fa"))
+    source = "Save 'a' and " + "»" * 10000
+    target = "Save «a» and " + "»" * 10000
+    assert passes(checker.singlequoting, source, target)
+
+
+def test_french_closers_are_not_stolen_by_later_pairs() -> None:
+    """
+    A ’ that closes a ‘…’ pair is not a possessive for a later pair.
+
+    In ‘files’ and ‘ok!’ each ’ closes its own pair; the second
+    pair's closer does not make the first pair's closer a
+    possessive. The same holds when the pairs nest (‘He said ‘hi’’)
+    and when a word-initial ’ follows (’n closes nothing).
+    """
+    checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fr"))
+
+    assert passes(checker.singlequoting, "'files' and 'ok!'", "‘files’ and ‘ok!’")
+    assert passes(checker.singlequoting, "'He said \"hi\"'", "‘He said ‘hi’’")
+    assert passes(checker.singlequoting, "'files' and '\"x\"'", "‘files’ and ‘«x»’")
+    assert passes(checker.singlequoting, "'files' et ’n", "‘files’ et ’n")
+
+
+def test_doublequoting_span_with_quoted_text() -> None:
+    """
+    A span like <"hi"> is markup, as the original expression read it.
+
+    filterxml strips the whole span, so its quotes are not quotation
+    marks: dropping the span from the translation is not a quoting
+    change.
+    """
+    stdchecker = checks.StandardChecker()
+    assert passes(stdchecker.doublequoting, 'Say <"hi"> now', "Say now")
+    assert passes(stdchecker.doublequoting, 'Say <="b"> now', "Say now")

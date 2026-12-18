@@ -359,3 +359,20 @@ def test_filterxml_many_values_then_unclosed_quote() -> None:
     stdchecker = checks.StandardChecker()
     source = "<a" + ' = "v"' * 50 + ' = "unclosed>Click here'
     assert stdchecker.filterxml(source) == "Click here"
+
+
+def test_xmltags_non_name_spans() -> None:
+    """
+    Spans that do not start with a name character are still tags.
+
+    The original tag expression matched every span from '<' to the
+    next '>': <"hi">, <="b">, <=> and < > are markup to it, so
+    dropping one is reported, not invisible.
+    """
+    stdchecker = checks.StandardChecker()
+    assert fails(stdchecker.xmltags, 'a <"hi"> b', "a b")
+    assert fails(stdchecker.xmltags, 'a <="b"> c', "a c")
+    assert fails(stdchecker.xmltags, "a <=> b", "a b")
+    assert fails(stdchecker.xmltags, "a < > b", "a b")
+    assert fails(stdchecker.xmltags, "a <'hi'> b", "a b")
+    assert passes(stdchecker.xmltags, 'a <"hi"> b', 'a <"hi"> b')

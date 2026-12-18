@@ -75,12 +75,20 @@ property_re = re.compile(
 # accepts all of these, and the original expression matched them,
 # so a span it reads as a tag must not be invisible here — xmltags
 # could not see the tag dropped, and filterxml could not strip it.
+#
+# The last alternative is the original expression itself: the
+# original matched every span from '<' to the next '>' — <"hi">,
+# <="b">, <=> and < > included — and a span it read as markup must
+# not turn invisible just because it does not start with a name
+# character. It only fires where the quote-aware alternatives do
+# not match, so it cannot reopen the backtracking they removed:
+# like them, it is linear in the span it scans.
 _name_start = rf"(?:{_name}|/)"
 tag_re = re.compile(
     rf"""<\s*{_name_start}(?:\s*(?:[^>"'<=\s]|=\s*"[^"<]*"|=\s*'[^'<]*'|=(?!\s*["'])))*\s*>"""
     rf"""|<!--(?:[^-]|-(?!-))*-->"""
     rf"""|<[!?][^>]*>"""
-    rf"""|<\s*{_name_start}[^>]*>"""
+    rf"""|<[^>]*>"""
 )
 
 TagProperty = tuple[str | None, str | None, str | None]
