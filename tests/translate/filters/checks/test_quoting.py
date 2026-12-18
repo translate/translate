@@ -556,6 +556,37 @@ def test_persian_guillemet_direction() -> None:
     assert passes(checker.singlequoting, "Save 'File'", "Save ‘File’")
 
 
+def test_persian_mismatched_typographic_pairs() -> None:
+    """
+    An opening mark may only be closed by the mark of its own family.
+
+    The family comparison counts quotation marks and balances opening
+    against closing marks, but ‘File» has one opening and one closing
+    mark, so the counts alone let marks of different families cancel
+    each other out. The marks must also pair up: ‘ is closed by ’,
+    “ by ”, and « by ».
+    """
+    checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fa"))
+
+    assert fails(checker.singlequoting, "Save 'File'", "Save ‘File»")
+    assert fails(checker.singlequoting, "Save 'File'", "Save “File»")
+    assert fails(checker.singlequoting, "Save 'File'", "Save ‘File”")
+    assert fails(checker.singlequoting, "Save 'File'", "Save «File”")
+    # Two pairs may not be cross-closed either.
+    assert fails(checker.singlequoting, "Save 'A' and 'B'", "Save ‘A» and «B’")
+    assert fails(checker.singlequoting, "Save 'A' and 'B'", "Save ‘A» and ‘B»")
+    # Matched renderings of the converted pair still pass.
+    assert passes(checker.singlequoting, "Save 'File'", "Save ‘File’")
+    assert passes(checker.singlequoting, "Save 'File'", "Save “File”")
+    assert passes(checker.singlequoting, "Save 'File'", "Save «File»")
+    # A pair written backwards is still a pair, as before.
+    assert passes(checker.singlequoting, "Save 'File'", "Save »File«")
+
+    frchecker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fr"))
+    assert fails(frchecker.singlequoting, "Save 'File'", "Save ‘File»")
+    assert passes(frchecker.singlequoting, "Save 'File'", "Save ‘File’")
+
+
 def test_persian_preexisting_guillemets_are_judged_by_doublequoting() -> None:
     """
     Guillemets the source already had are not delegated away.

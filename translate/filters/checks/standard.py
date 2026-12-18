@@ -108,6 +108,46 @@ quotationmarks = '"“”‘’«»'
 openingmarks = "“‘«"
 closingmarks = "”’»"
 
+# The closing mark that pairs with each typographic opening mark, and
+# the opening mark that pairs with each closing one.
+pairedclosers = {"«": "»", "“": "”", "‘": "’"}
+pairedopeners = {closer: opener for opener, closer in pairedclosers.items()}
+
+
+def quotepairing(text: str) -> list[str] | None:
+    """
+    Return the marks still expected after scanning text, or None on a mismatch.
+
+    A typographic opening mark is closed by the mark of its own family:
+    ‘ is closed by ’, not by ». Marks of different families therefore
+    cannot cancel each other out. A pair written backwards (»…«) scans
+    as a pair too, as it did before this check existed. The ASCII
+    double quote is directionless and pairs with itself; the ASCII
+    single quote is not judged here, its counts are the caller's.
+    """
+    expected: list[str] = []
+    for char in text:
+        if char in pairedclosers:
+            if expected and expected[-1] == char:
+                # This opener closes a pair written backwards.
+                expected.pop()
+            else:
+                expected.append(pairedclosers[char])
+        elif char in closingmarks:
+            if expected and expected[-1] == char:
+                expected.pop()
+            elif not expected:
+                # A pair written backwards: its opener is expected later.
+                expected.append(pairedopeners[char])
+            else:
+                return None
+        elif char == '"':
+            if expected and expected[-1] == '"':
+                expected.pop()
+            else:
+                expected.append('"')
+    return expected
+
 
 def guillemets_created(before: str, after: str) -> bool:
     """Whether punctuation translation created guillemets from single quotes."""
@@ -333,7 +373,15 @@ class StandardChecker(TranslationChecker):
             # Escaped and doubled apostrophes are left untouched by
             # the conversion, so their counts must match as well, as
             # they do in the plain comparison below.
+            # The counts and the balance in the comparison below are
+            # not enough on their own: an opening mark of one family
+            # and a closing mark of another add up and balance out
+            # (‘File»), so the target's marks must also pair up family
+            # by family, leaving the same marks unpaired as the
+            # converted source leaves. A source whose own marks do
+            # not pair up is judged by the counts alone, as before.
             str2_naked = filtercurlyapostrophes(self.filterxml(str2))
+            source_pairing = quotepairing(str1_naked)
             if (
                 helpers.countmatch(str1_naked, str2_naked, "'")
                 and helpers.countsmatch(str1_naked, str2_naked, ("''", "\\'"))
@@ -344,6 +392,9 @@ class StandardChecker(TranslationChecker):
                 == sum(str2_naked.count(mark) for mark in openingmarks)
                 - sum(str2_naked.count(mark) for mark in closingmarks)
                 and str2_naked.count('"') <= source_naked.count('"')
+                and (
+                    source_pairing is None or quotepairing(str2_naked) == source_pairing
+                )
             ):
                 return True
             raise FilterFailure("Different quotation marks")
