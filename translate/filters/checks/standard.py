@@ -71,8 +71,23 @@ def filtercurlyapostrophes(text: str) -> str:
     it closes an opening ‘ seen earlier in the same string, as in
     ‘files’; it never closes “ or « (those close with ” and »), so a
     possessive inside such a pair is grammatical on both sides of the
-    comparison and is removed like the in-word ones.
+    comparison and is removed like the in-word ones. A possessive can
+    also sit inside ‘…’ itself (‘users’ «file»’): there the word-final
+    ’ is the possessive, not the closer, when a later ’ following
+    punctuation or a boundary closes the ‘ instead.
     """
+    # A ’ at the end of a word inside ‘…’ is ambiguous: it can close
+    # the quotation (‘files’) or be a possessive whose quotation is
+    # closed later (‘users’ «file»’). It is the possessive when a
+    # later ’ that follows punctuation or a boundary can close the
+    # outstanding ‘ instead; precompute where such a ’ still follows.
+    latercloser = [False] * (len(text) + 1)
+    for pos in range(len(text) - 1, -1, -1):
+        latercloser[pos] = latercloser[pos + 1] or (
+            text[pos] == "’"
+            and not (pos and (text[pos - 1].isalnum() or text[pos - 1] == "_"))
+        )
+
     chars: list[str] = []
     openings = 0
     for pos, char in enumerate(text):
@@ -83,6 +98,8 @@ def filtercurlyapostrophes(text: str) -> str:
             after = text[pos + 1] if pos + 1 < len(text) else ""
             if before.isalnum() or before == "_":
                 if after.isalnum() or after == "_":
+                    continue
+                if openings and latercloser[pos + 1]:
                     continue
                 if openings:
                     openings -= 1
@@ -114,39 +131,67 @@ pairedclosers = {"«": "»", "“": "”", "‘": "’"}
 pairedopeners = {closer: opener for opener, closer in pairedclosers.items()}
 
 
-def quotepairing(text: str) -> list[str] | None:
+def quotepairing(text: str) -> tuple[tuple[int, ...], tuple[str, ...]] | None:
     """
-    Return the marks still expected after scanning text, or None on a mismatch.
+    Return the pairing signature of text, or None on a crossing mismatch.
+
+    The signature is the depth of each completed pair, in completion
+    order, followed by the roles of the marks left unpaired: "opening"
+    for an opening mark left unclosed, "closing" for a closing mark
+    whose backwards pair is left open, and '"' for an unpaired ASCII
+    double quote. The family and the direction of a pair do not enter
+    the signature: a converted pair may be rendered with any of the
+    typographic marks, forwards or backwards. What is judged is that
+    the pairs nest the same way and that the same roles are left over.
 
     A typographic opening mark is closed by the mark of its own family:
     ‘ is closed by ’, not by ». Marks of different families therefore
     cannot cancel each other out. A pair written backwards (»…«) scans
-    as a pair too, as it did before this check existed. The ASCII
-    double quote is directionless and pairs with itself; the ASCII
-    single quote is not judged here, its counts are the caller's.
+    as a pair too, as it did before this check existed, also nested
+    inside another pair: a closing mark that no open pair is waiting
+    for starts such a backwards pair, whose opener is due later. A
+    closing mark that an open pair is waiting for, but that arrives
+    while another pair is nested inside it, crosses the two pairs:
+    the signature is None then, and the caller judges by the counts
+    alone. The ASCII double quote is directionless and pairs with
+    itself; the ASCII single quote is not judged here, its counts are
+    the caller's.
     """
     expected: list[str] = []
+    completed: list[int] = []
     for char in text:
         if char in pairedclosers:
             if expected and expected[-1] == char:
                 # This opener closes a pair written backwards.
+                completed.append(len(expected))
                 expected.pop()
             else:
                 expected.append(pairedclosers[char])
         elif char in closingmarks:
             if expected and expected[-1] == char:
+                completed.append(len(expected))
                 expected.pop()
-            elif not expected:
-                # A pair written backwards: its opener is expected later.
+            elif char not in expected:
+                # No open pair is waiting for this mark: it starts a
+                # pair written backwards, whose opener is due later.
                 expected.append(pairedopeners[char])
             else:
                 return None
         elif char == '"':
             if expected and expected[-1] == '"':
+                completed.append(len(expected))
                 expected.pop()
             else:
                 expected.append('"')
-    return expected
+    roles = tuple(
+        "closing"
+        if mark in pairedopeners.values()
+        else '"'
+        if mark == '"'
+        else "opening"
+        for mark in expected
+    )
+    return (tuple(completed), roles)
 
 
 def guillemets_created(before: str, after: str) -> bool:
@@ -376,10 +421,13 @@ class StandardChecker(TranslationChecker):
             # The counts and the balance in the comparison below are
             # not enough on their own: an opening mark of one family
             # and a closing mark of another add up and balance out
-            # (‘File»), so the target's marks must also pair up family
-            # by family, leaving the same marks unpaired as the
-            # converted source leaves. A source whose own marks do
-            # not pair up is judged by the counts alone, as before.
+            # (‘File»), so the target's marks must also pair up with
+            # the same structure as the converted source: the same
+            # pairs, nested the same way, and the same roles left
+            # unpaired (an unclosed opening in the source may be an
+            # unclosed opening of another family in the target). A
+            # source whose own marks cross is judged by the counts
+            # alone, as before.
             str2_naked = filtercurlyapostrophes(self.filterxml(str2))
             source_pairing = quotepairing(str1_naked)
             if (

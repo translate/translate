@@ -671,3 +671,80 @@ def test_plain_text_quotes_are_not_attribute_values() -> None:
         'Use <span title="a > b">help</span> and "quote".',
         'Use <span title="a > b">help</span> and "quote".',
     )
+
+
+def test_quoting_unclosed_marks_compare_by_role() -> None:
+    """
+    An unclosed mark is compared by role, not by family.
+
+    The converted source can leave a quotation unclosed; a translation
+    that leaves the same quotation unclosed in another family has the
+    same unpaired role, as the base check judged by counts. Closing
+    the quotation, or leaving a closing mark over, still fails.
+    """
+    checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fa"))
+
+    assert passes(
+        checker.singlequoting, "Save 'File' and «note", "Save «File» and ‘note"
+    )
+    assert passes(
+        checker.singlequoting, "Save 'File' and «note", "Save «File» and “note"
+    )
+    assert fails(
+        checker.singlequoting, "Save 'File' and «note", "Save «File» and «note»"
+    )
+    assert fails(
+        checker.singlequoting, "Save 'File' and «note", "Save «File» and note»"
+    )
+    assert fails(checker.singlequoting, "Save 'File'", "Save «File» and ‘note")
+
+
+def test_quoting_nested_backwards_pair() -> None:
+    """
+    A backwards pair nested in another pair is a pair.
+
+    »…« inside “…” quotes the inner words, as a nested «…» does; the
+    pairing structure is the same. Two sibling pairs re-read as one
+    pair around a nested pair change that structure and still fail.
+    """
+    checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fa"))
+
+    assert passes(
+        checker.singlequoting,
+        "'He said \"hi\" loudly'",
+        "“He said »hi« loudly”",
+    )
+    assert passes(
+        checker.singlequoting,
+        "'He said \"hi\" loudly'",
+        "»He said “hi” loudly«",
+    )
+    assert fails(checker.singlequoting, "Save 'A' and 'B'", "Save ‘A» and «B’")
+    assert fails(
+        checker.singlequoting,
+        "'He said \"hi\" loudly'",
+        "“He said hi loudly”",
+    )
+
+    frchecker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fr"))
+    assert passes(
+        frchecker.singlequoting,
+        "'He said \"hi\" loudly'",
+        "“He said »hi« loudly”",
+    )
+
+
+def test_french_possessive_inside_curly_quotes() -> None:
+    """
+    A possessive ’ inside ‘…’ does not close the quotation.
+
+    In ‘users’ «file»’ the first ’ is the possessive of users; the
+    quotation is closed by the ’ after ». The family comparison sees
+    one ‘…’ pair and one «…» pair, as in the source.
+    """
+    checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fr"))
+
+    assert passes(checker.singlequoting, "'users’ \"file\"'", "‘users’ «file»’")
+    # The ’ that really closes a ‘ quotation still counts.
+    assert passes(checker.singlequoting, "Open the 'files'.", "Ouvrez ‘files’.")
+    assert fails(checker.singlequoting, "Open the 'files'.", "Ouvrez ‘files.")

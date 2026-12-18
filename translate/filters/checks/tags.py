@@ -68,15 +68,19 @@ property_re = re.compile(
 # '=' but the value is never closed, no alternative matches at the
 # '=' and the span fails there at once.
 #
-# Placeholder tags in translation content can start with a digit
-# (<1>, </1>), so a digit may start a name too, as the original
-# expression accepted.
-_name_start = r"(?:[^\W_]|[_:/])"
+# A tag name starts with the characters tagname_re reads as a name
+# (the _name class above, which also covers digits in placeholder
+# tags like <1> and printf placeholders like <%s>), or with '/' for
+# a closing tag, and whitespace may follow the '<' (< b>): tagname_re
+# accepts all of these, and the original expression matched them,
+# so a span it reads as a tag must not be invisible here — xmltags
+# could not see the tag dropped, and filterxml could not strip it.
+_name_start = rf"(?:{_name}|/)"
 tag_re = re.compile(
-    rf"""<{_name_start}(?:\s*(?:[^>"'<=\s]|=\s*"[^"<]*"|=\s*'[^'<]*'|=(?!\s*["'])))*\s*>"""
+    rf"""<\s*{_name_start}(?:\s*(?:[^>"'<=\s]|=\s*"[^"<]*"|=\s*'[^'<]*'|=(?!\s*["'])))*\s*>"""
     rf"""|<!--(?:[^-]|-(?!-))*-->"""
     rf"""|<[!?][^>]*>"""
-    rf"""|<{_name_start}[^>]*>"""
+    rf"""|<\s*{_name_start}[^>]*>"""
 )
 
 TagProperty = tuple[str | None, str | None, str | None]

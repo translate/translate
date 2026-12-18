@@ -6,6 +6,20 @@ from tests.translate.filters.checks.helpers import fails, passes
 from translate.filters import checks
 
 
+def test_xmltags_spaced_and_printf_tags() -> None:
+    """
+    Tags with whitespace after '<' or a printf name are still tags.
+
+    tagname_re accepts < b> and <%s>, and the original tag expression
+    matched them: dropping such a tag is reported, not invisible.
+    """
+    stdchecker = checks.StandardChecker()
+    assert fails(stdchecker.xmltags, "Click < b>here< /b>", "Click here")
+    assert fails(stdchecker.xmltags, "Use <%s> here", "Use here")
+    assert passes(stdchecker.xmltags, "Click < b>here< /b>", "Click < b>here< /b>")
+    assert passes(stdchecker.xmltags, "Use <%s> here", "Use <%s> here")
+
+
 def test_xmltags_unclosed_attribute_quote() -> None:
     """
     A tag whose attribute quote is never closed is still a tag.
