@@ -23,25 +23,32 @@ See: https://docs.translatehouse.org/projects/translate-toolkit/en/latest/comman
 for examples and usage instructions.
 """
 
+from functools import partial
 from typing import IO
 
 from translate.convert import convert
 from translate.convert.xliff2odf import translate_odf, write_odf
+from translate.storage.extraction_limits import ExtractionBudget
 from translate.storage.odf_shared import ODF_EXTENSIONS
 from translate.storage.xml_extract.generate import get_po_source_target_doms
 
 
 def convertpo(
-    input_file: IO[bytes], output_file: IO[bytes], template: IO[bytes]
+    input_file: IO[bytes],
+    output_file: IO[bytes],
+    template: IO[bytes],
+    *,
+    budget: ExtractionBudget | None = None,
 ) -> bool:
     """Create a translated ODF using an ODF template and a PO file."""
     dom_trees = translate_odf(
         template,
         input_file,
-        get_po_source_target_doms,
+        partial(get_po_source_target_doms, skip_untranslated=True),
         include_fuzzy=False,
+        budget=budget,
     )
-    write_odf(template, output_file, dom_trees)
+    write_odf(template, output_file, dom_trees, budget=budget)
     output_file.close()
     return True
 

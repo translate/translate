@@ -39,6 +39,18 @@ class TestQtFile(test_base.TestTranslationStore):
         assert store.units[0].source == "source"
         assert store.units[0].target == ""
 
+    def test_constructor_input(self) -> None:
+        data = make_qm(
+            make_length_record(0x03, -1)
+            + make_length_record(0x06, 6, b"source")
+            + b"\x01"
+        )
+
+        for inputfile in (data, BytesIO(data)):
+            store = self.StoreClass(inputfile)
+            assert len(store.units) == 1
+            assert store.units[0].source == "source"
+
     @pytest.mark.parametrize("subsection", [0x06, 0x07, 0x08])
     def test_negative_byte_string_length(self, subsection: int) -> None:
         messages = make_length_record(subsection, -5, b"abcd")

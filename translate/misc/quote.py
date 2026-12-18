@@ -356,6 +356,21 @@ def htmlentitydecode(source: str) -> str:
     return entitydecode(source, html.entities.name2codepoint)
 
 
+def _unicode_escape(charnum: int) -> str:
+    r"""
+    Return the ``\uXXXX`` escape for a code point.
+
+    Java only knows four-digit escapes, so code points above U+FFFF are
+    written as a UTF-16 surrogate pair.
+    """
+    if charnum > 0xFFFF:
+        charnum -= 0x10000
+        high = 0xD800 + (charnum >> 10)
+        low = 0xDC00 + (charnum & 0x3FF)
+        return f"\\u{high:04X}\\u{low:04X}"
+    return f"\\u{charnum:04X}"
+
+
 def javapropertiesencode(source: str, encoding: str | None = None) -> str:
     r"""
     Encodes source in the escaped-unicode encoding used by Java
@@ -409,11 +424,11 @@ def javapropertiesencode(source: str, encoding: str | None = None) -> str:
                     char.encode(encoding)
                     output.append(str(char))
                 except (UnicodeEncodeError, LookupError):
-                    output.append(f"\\u{charnum:04X}")
+                    output.append(_unicode_escape(charnum))
             elif valid:
                 output.append(str(char))
             else:
-                output.append(f"\\u{charnum:04X}")
+                output.append(_unicode_escape(charnum))
 
     return "".join(output)
 
@@ -512,6 +527,9 @@ def escapecontrols(source: str) -> str:
     return source.translate(controlchars_trans)
 
 
+_LOW_SURROGATE_ESCAPE = re.compile(r"\\[uU]([dD][c-fC-F][0-9a-fA-F]{2})")
+
+
 def propertiesdecode(source: str) -> str:
     """
     Decodes source from the escaped-unicode encoding used by .properties
@@ -570,6 +588,17 @@ def propertiesdecode(source: str) -> str:
                 else:
                     break
                 s += 1
+            if 0xD800 <= x <= 0xDBFF:
+                # A high surrogate followed by a \uXXXX low surrogate is how
+                # Java writes a code point above U+FFFF.
+                low = _LOW_SURROGATE_ESCAPE.match(source, s)
+                if low:
+                    x = (
+                        0x10000
+                        + ((x - 0xD800) << 10)
+                        + (int(low.group(1), 16) - 0xDC00)
+                    )
+                    s = low.end()
             output.append(unichr2(x))
         elif c == "N":
             if source[s] != "{":

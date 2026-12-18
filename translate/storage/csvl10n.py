@@ -24,9 +24,15 @@ or entire files (csvfile) for use with localisation.
 from __future__ import annotations
 
 import csv
+
+# csv.get_dialect() returns the C dialect type, which csv does not re-export.
+from _csv import Dialect as RegisteredDialect  # ruff: ignore[import-private-name]
 from io import StringIO
+from typing import TypeAlias
 
 from translate.storage import base
+
+Dialect: TypeAlias = str | type[csv.Dialect] | csv.Dialect | RegisteredDialect
 
 
 class DefaultDialect(csv.excel):
@@ -203,8 +209,10 @@ EXTRA_KEY = "__CSVL10N__EXTRA__"
 def try_dialects(
     inputfile: StringIO,
     fieldnames: list[str] | None,
-    dialect: str | type[csv.Dialect],
+    dialect: Dialect,
     has_header: bool = False,
+    *,
+    allow_fallback: bool = True,
 ) -> csv.DictReader:
     """
     Create a CSV DictReader with the appropriate dialect.
@@ -214,6 +222,7 @@ def try_dialects(
         fieldnames: Field names to use, or None to use first row
         dialect: CSV dialect to use
         has_header: Whether file has a header row
+        allow_fallback: Whether to try another dialect after a dialect error
 
     """
     # If file has a header row, pass None to DictReader to use the first row as field names
@@ -226,6 +235,8 @@ def try_dialects(
             inputfile, fieldnames=fieldnames_param, dialect=dialect, restkey=EXTRA_KEY
         )
     except csv.Error:
+        if not allow_fallback:
+            raise
         try:
             inputfile.seek(0)
             return csv.DictReader(
@@ -269,7 +280,11 @@ def valid_fieldnames(fieldnames: list[str]) -> bool:
 
 
 def detect_header(
-    inputfile: StringIO, dialect: str | type[csv.Dialect], fieldnames: list[str]
+    inputfile: StringIO,
+    dialect: Dialect,
+    fieldnames: list[str],
+    *,
+    allow_fallback: bool = True,
 ) -> tuple[list[str], bool]:
     """
     Test if file has a header or not.
@@ -278,6 +293,7 @@ def detect_header(
         inputfile: CSV file to read
         dialect: CSV dialect to use
         fieldnames: Default field names if no header found
+        allow_fallback: Whether to try another dialect after a dialect error
 
     Returns:
         Tuple of (fieldnames, has_header) where has_header is True
@@ -287,6 +303,8 @@ def detect_header(
     try:
         reader = csv.reader(inputfile, dialect)
     except csv.Error:
+        if not allow_fallback:
+            raise
         try:
             inputfile.seek(0)
             reader = csv.reader(inputfile, "default")
@@ -313,7 +331,14 @@ class csvfile(base.TranslationStore):
     Extensions = ["csv"]
 
     def __init__(
-        self, inputfile=None, fieldnames=None, encoding="auto", escape_formulas=False
+        self,
+        inputfile=None,
+        fieldnames=None,
+        encoding="auto",
+        escape_formulas=False,
+        *,
+        dialect: Dialect | None = None,
+        has_header: bool | None = None,
     ) -> None:
         super().__init__(encoding=encoding)
         if not fieldnames:
@@ -330,7 +355,10 @@ class csvfile(base.TranslationStore):
         else:
             self.fieldnames = fieldnames
         self.filename = getattr(inputfile, "name", "")
-        self.dialect = "default"
+        self._configured_dialect = dialect
+        self._configured_has_header = has_header
+        self._write_header = has_header is not False
+        self.dialect: Dialect = "default" if dialect is None else dialect
         self.escape_formulas = escape_formulas
         self._automatic_encoding = encoding == "auto"
         if inputfile is not None:
@@ -339,8 +367,21 @@ class csvfile(base.TranslationStore):
             self.parse(csvsrc)
 
     def parse(  # ty:ignore[lost-keyword-for-regular-parameter]
-        self, csvsrc, sample_length: int | None = 1024, *, dialect: str | None = None
+        self,
+        csvsrc,
+        sample_length: int | None = 1024,
+        *,
+        dialect: Dialect | None = None,
+        has_header: bool | None = None,
     ) -> None:
+        """Parse CSV with an optional fixed dialect and header policy."""
+        if dialect is None:
+            dialect = self._configured_dialect
+        if dialect is not None:
+            # Validate the dialect before changing the store's active settings.
+            csv.reader((), dialect)
+        if has_header is None:
+            has_header = self._configured_has_header
         if self._encoding == "auto":
             self._automatic_encoding = True
             text, encoding = self.detect_encoding(
@@ -353,56 +394,68 @@ class csvfile(base.TranslationStore):
             self._automatic_encoding = False
             text = csvsrc.decode(self.encoding)
 
-        sniffer = csv.Sniffer()
-        sample = text[:sample_length] if sample_length else text
-
         if dialect is not None:
             self.dialect = dialect
         else:
+            sample = text[:sample_length] if sample_length else text
             try:
-                sniffed_dialect = sniffer.sniff(sample)
+                sniffed_dialect = csv.Sniffer().sniff(sample)
             except csv.Error:
                 self.dialect = "default"
             else:
-                self.dialect = sniffed_dialect
-                if self.dialect.quoting == csv.QUOTE_MINIMAL:
+                if sniffed_dialect.quoting == csv.QUOTE_MINIMAL:
                     # HACKISH: most probably a default, not real detection
-                    self.dialect.quoting = csv.QUOTE_ALL
-                    self.dialect.doublequote = True
-                elif self.dialect.quoting == csv.QUOTE_NONNUMERIC:
+                    sniffed_dialect.quoting = csv.QUOTE_ALL
+                    sniffed_dialect.doublequote = True
+                elif sniffed_dialect.quoting == csv.QUOTE_NONNUMERIC:
                     # QUOTE_NONNUMERIC causes csv.reader to convert unquoted values to floats
                     # which fails for non-numeric strings like header names
-                    self.dialect.quoting = csv.QUOTE_ALL
-                    self.dialect.doublequote = True
+                    sniffed_dialect.quoting = csv.QUOTE_ALL
+                    sniffed_dialect.doublequote = True
                 # Add delimiter for single value CSV where none is present or is obviously invalid
-                if not self.dialect.delimiter or self.dialect.delimiter in {
+                if not sniffed_dialect.delimiter or sniffed_dialect.delimiter in {
                     '"',
                     "\r",
                     "\n",
                 }:
-                    self.dialect.delimiter = ","
+                    sniffed_dialect.delimiter = ","
+                self.dialect = sniffed_dialect
 
-        inputfile = StringIO(text)
-        has_header = False
-        try:
-            fieldnames, has_header = detect_header(
-                inputfile,
-                self.dialect,
-                self.fieldnames,
-            )
-            self.fieldnames = fieldnames
-        except csv.Error:
-            pass
+        inputfile = StringIO(text, newline="")
+        detected_header = False
+        if has_header is None:
+            try:
+                fieldnames, detected_header = detect_header(
+                    inputfile,
+                    self.dialect,
+                    self.fieldnames,
+                    allow_fallback=dialect is None,
+                )
+                self.fieldnames = fieldnames
+            except csv.Error:
+                if dialect is not None:
+                    raise
 
-        inputfile.seek(0)
-        reader = try_dialects(inputfile, self.fieldnames, self.dialect, has_header)
+        reader = try_dialects(
+            inputfile,
+            self.fieldnames,
+            self.dialect,
+            detected_header if has_header is None else has_header,
+            allow_fallback=dialect is None,
+        )
+        if has_header is True:
+            header = reader.fieldnames
+            if header is None:
+                raise csv.Error("CSV header is missing")
+            self.fieldnames = list(header)
+        self._write_header = has_header is not False
 
         first_row = True
         for row in reader:
             newce = self.UnitClass()
             newce.fromdict(row)
             newce._line_number = reader.line_num
-            if not first_row or not newce.match_header():
+            if has_header is not None or not first_row or not newce.match_header():
                 self.addunit(newce)
             first_row = False
 
@@ -433,7 +486,8 @@ class csvfile(base.TranslationStore):
         writer = csv.DictWriter(
             output, self.fieldnames, extrasaction="ignore", dialect=self.dialect
         )
-        writer.writeheader()
+        if self._write_header:
+            writer.writeheader()
         for ce in self.units:
             writer.writerow(ce.todict(escape_formulas=self.escape_formulas))
         return output.getvalue()

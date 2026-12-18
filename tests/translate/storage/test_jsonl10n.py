@@ -5,8 +5,223 @@ from pytest import mark, raises
 
 from translate.misc.multistring import multistring
 from translate.storage import base, jsonl10n
+from translate.storage.json_limits import JsonPreflight
 
 from . import test_monolingual
+
+
+@mark.parametrize(
+    ("store_class", "source", "expected"),
+    [
+        (jsonl10n.JsonFile, '{"first":"a", "second":"b"}', 2),
+        (jsonl10n.JsonNestedFile, '{"group":{"items":["a", "b"]}}', 2),
+        (
+            jsonl10n.WebExtensionJsonFile,
+            r"""{
+                // A comment with JSON punctuation: [", {
+                "first": {
+                    "message": "a \"[},] //",
+                    "description": "First message",
+                    "placeholders": {"name": {"content": "$1"}}
+                },
+                "second": {"message": "b"}
+            }""",
+            2,
+        ),
+        (
+            jsonl10n.I18NextV4File,
+            '{"item_one":"one item", "item_other":"many items"}',
+            1,
+        ),
+        (
+            jsonl10n.FlatI18NextV4File,
+            '{"item_one":"one item", "item_other":"many items"}',
+            1,
+        ),
+        (
+            jsonl10n.I18NextFile,
+            '{"item":"one item", "item_plural":"many items"}',
+            1,
+        ),
+        (
+            jsonl10n.GoTextJsonFile,
+            '{"language":"en","messages":[{"id":"sample","translation":"Sample"}]}',
+            1,
+        ),
+        (
+            jsonl10n.GoI18NJsonFile,
+            '[{"id":"sample","translation":"Sample"}]',
+            1,
+        ),
+        (
+            jsonl10n.GoI18NV2JsonFile,
+            '{"item":{"one":"one item", "other":"many items"}}',
+            1,
+        ),
+        (
+            jsonl10n.ARBJsonFile,
+            (
+                '{"@@locale":"en","@@title":"Catalog","item":"Item",'
+                '"@item":{"description":"Note"}}'
+            ),
+            2,
+        ),
+        (
+            jsonl10n.FormatJSJsonFile,
+            '{"item":{"defaultMessage":"Item","description":{"note":"Example"}}}',
+            1,
+        ),
+        (
+            jsonl10n.NextcloudJsonFile,
+            '{"pluralForm":"example", "translations":{"first":"a"}}',
+            1,
+        ),
+        (
+            jsonl10n.RESJSONFile,
+            '{"item":"Item","_item.comment":"Note","_metadata_only.comment":"Note"}',
+            2,
+        ),
+    ],
+)
+def test_json_unit_limit(monkeypatch, store_class, source, expected) -> None:
+    unbudgeted = store_class(source)
+    with base.limit_parsed_units(expected):
+        limited = store_class(source)
+    assert len(limited.units) == expected
+    assert bytes(limited) == bytes(unbudgeted)
+
+    def unexpected_decode(*args, **kwargs):
+        raise AssertionError("Full JSON decoder ran")
+
+    monkeypatch.setattr(jsonl10n.json, "loads", unexpected_decode)
+    with (
+        base.limit_parsed_units(expected - 1),
+        raises(base.ParseError, match="unit extraction limit"),
+    ):
+        store_class(source)
+
+
+def test_json_zero_unit_limit() -> None:
+    with base.limit_parsed_units(0):
+        assert not jsonl10n.JsonFile.parsestring("{}").units
+
+
+@mark.parametrize(
+    ("store_class", "source"),
+    [
+        (
+            jsonl10n.WebExtensionJsonFile,
+            r'{"item":{"message":"Old"},"\u0069tem":{"message":"New"}}',
+        ),
+        (
+            jsonl10n.JsonNestedFile,
+            r'{"item":["Old","Earlier"],"\u0069tem":"New"}',
+        ),
+        (
+            jsonl10n.NextcloudJsonFile,
+            (
+                '{"translations":{"old":"Old","earlier":"Earlier"},'
+                '"translations":{"item":"New"}}'
+            ),
+        ),
+        (
+            jsonl10n.GoTextJsonFile,
+            (
+                '{"messages":[{"id":"old","translation":"Old"},'
+                '{"id":"earlier","translation":"Earlier"}],'
+                '"messages":[{"id":"item","translation":"New"}]}'
+            ),
+        ),
+        (
+            jsonl10n.I18NextV4File,
+            '{"item_one":["Old","Earlier"],"item_one":"New","item_other":"Many"}',
+        ),
+        (
+            jsonl10n.I18NextFile,
+            '{"item":{"a":"Old","a_plural_plural":"Earlier"},"item":"New"}',
+        ),
+    ],
+)
+def test_json_budget_preserves_duplicate_keys(store_class, source) -> None:
+    with base.limit_parsed_units(1):
+        limited = store_class(source)
+    assert len(limited.units) == 1
+    assert bytes(limited) == bytes(store_class(source))
+
+
+def test_nested_json_budget_counts_filtered_leaves(monkeypatch) -> None:
+    source = '{"list":["First","Second"],"ignored":["Third","Fourth"],"key":"Fifth"}'
+    with base.limit_parsed_units(3):
+        store = jsonl10n.JsonNestedFile(source, filter=["list", "key"])
+    assert [unit.source for unit in store.units] == ["First", "Second", "Fifth"]
+
+    def unexpected_decode(*args, **kwargs):
+        raise AssertionError("Full JSON decoder ran")
+
+    monkeypatch.setattr(jsonl10n.json, "loads", unexpected_decode)
+    with base.limit_parsed_units(2), raises(base.ParseError, match="unit extraction"):
+        jsonl10n.JsonNestedFile(source, filter=["list", "key"])
+
+
+@mark.parametrize("suffix_count", [100, 1000])
+def test_webextension_preflight_stops_at_same_prefix(monkeypatch, suffix_count) -> None:
+    source = (
+        "{\n// Messages\n"
+        + ",".join(
+            f'"message_{index}":{{"message":"Example"}}'
+            for index in range(suffix_count)
+        )
+        + "}"
+    )
+    real_check_units = JsonPreflight.check_units
+    rejected_at = []
+
+    def record_check_units(scanner, count):
+        if count > scanner.max_units:
+            rejected_at.append(scanner.position)
+        real_check_units(scanner, count)
+
+    class UnexpectedCommentStripping:
+        def sub(self, *args):
+            raise AssertionError("Comment stripping ran")
+
+    monkeypatch.setattr(JsonPreflight, "check_units", record_check_units)
+    monkeypatch.setattr(
+        jsonl10n.WebExtensionJsonFile, "COMMENT_RE", UnexpectedCommentStripping()
+    )
+    with base.limit_parsed_units(5), raises(base.ParseError, match="unit extraction"):
+        jsonl10n.WebExtensionJsonFile(source)
+    assert rejected_at == [source.index('{"message"', source.index('"message_5"'))]
+
+
+@mark.parametrize(
+    ("source", "error"),
+    [
+        ('{"entries":[' + ",".join(["{}"] * 2048) + "]}", "structure parse limit"),
+        ("[" * 129 + '"value"' + "]" * 129, "nesting parse limit"),
+    ],
+)
+def test_json_preflight_rejects_before_decoding(monkeypatch, source, error) -> None:
+    def unexpected_decode(*args, **kwargs):
+        raise AssertionError("JSON decoder ran")
+
+    monkeypatch.setattr(jsonl10n.json, "loads", unexpected_decode)
+    with base.limit_parsed_units(1), raises(base.ParseError, match=error):
+        jsonl10n.JsonNestedFile(source)
+
+
+def test_json_limit_ignores_punctuation_inside_strings() -> None:
+    value = '\\, "[{]}' * 2048
+    with base.limit_parsed_units(1):
+        store = jsonl10n.JsonFile(json.dumps({"key": value}))
+    assert store.units[0].target == value
+
+
+def test_json_limit_preserves_malformed_input_error() -> None:
+    with base.limit_parsed_units(1), raises(base.ParseError) as error:
+        jsonl10n.JsonFile('{"message":}')
+    assert isinstance(error.value.inner_exc, json.JSONDecodeError)
+
 
 JSON_I18NEXT = """{
     "key": "value",

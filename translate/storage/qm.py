@@ -94,7 +94,7 @@ class qmfile(base.TranslationStore):
         super().__init__(**kwargs)
         self.filename = ""
         if inputfile is not None:
-            self.parsestring(inputfile)
+            self.parse(inputfile)
 
     def serialize(self, out) -> Never:
         """Output a string representation of the .qm data file."""

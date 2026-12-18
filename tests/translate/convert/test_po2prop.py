@@ -78,7 +78,20 @@ class TestPO2Prop:
 
     def test_escaped_backslash_key_spacing(self) -> None:
         """Check that key-owned whitespace is not duplicated as delimiter padding."""
-        posource = """#: path%5C%5C+
+        posource = """#: path%5C%5C%5C+
+msgid "old"
+msgstr "new"
+"""
+        proptemplate = r"""path\\\ =old
+"""
+        propexpected = r"""path\\\ =new
+"""
+        propfile = self.merge2prop(proptemplate, posource)
+        assert propfile == propexpected
+
+    def test_escaped_backslash_before_delimiter(self) -> None:
+        """Check that whitespace after an escaped backslash is a delimiter."""
+        posource = """#: path%5C%5C
 msgid "old"
 msgstr "new"
 """

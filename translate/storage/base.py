@@ -57,6 +57,7 @@ logger = logging.getLogger(__name__)
 _parsed_unit_limit: ContextVar[int | None] = ContextVar(
     "parsed_unit_limit", default=None
 )
+_PARSE_INPUT_CHUNK_SIZE = 64 * 1024
 
 # Simple BOM based encoding detection
 ENCODING_BOMS = (
@@ -106,6 +107,16 @@ def limit_parsed_units(max_units: int | None):
         yield
     finally:
         _parsed_unit_limit.reset(token)
+
+
+def get_parsed_unit_limit() -> int | None:
+    """Return the remaining unit allowance for the current parse context."""
+    return _parsed_unit_limit.get()
+
+
+def get_parse_structure_limit(max_units: int) -> int:
+    """Allow room for metadata and containers alongside each translation unit."""
+    return max(1024, 32 * max_units + 1)
 
 
 class SerializationError(TranslateToolkitError):
@@ -1265,6 +1276,7 @@ class TranslationStore(Generic[U]):
     """A list of file extensions associated with this store type"""
     _binary = False
     """Indicates whether a file should be accessed as a binary file."""
+    _bound_parse_input = False
     suggestions_in_format = False
     """Indicates if format can store suggestions and alternative translation
     for a unit"""
@@ -1540,6 +1552,7 @@ class TranslationStore(Generic[U]):
         """Convert the string representation back to an object."""
         newstore = cls()
         if isinstance(storestring, str):
+            cls._check_parse_input_size(storestring)
             # parse() is expecting bytes
             storestring = storestring.encode(cls.default_encoding)
         newstore.parse(storestring)
@@ -1672,8 +1685,63 @@ class TranslationStore(Generic[U]):
             self.savefile(fileobj)
 
     @classmethod
+    def _parse_input_byte_limit(cls) -> int | None:
+        if (
+            cls._bound_parse_input
+            and (remaining := get_parsed_unit_limit()) is not None
+        ):
+            return max(1024 * 1024, 1024 * remaining)
+        return None
+
+    @classmethod
+    def _check_parse_input_size(cls, data: str | bytes) -> None:
+        limit = cls._parse_input_byte_limit()
+        if limit is None:
+            return
+        if len(data) > limit:
+            raise ParseError(f"input exceeds the {limit} byte parse limit")
+        if isinstance(data, str) and len(data) > limit // 4 and not data.isascii():
+            size = 0
+            for start in range(0, len(data), _PARSE_INPUT_CHUNK_SIZE):
+                chunk = data[start : start + _PARSE_INPUT_CHUNK_SIZE]
+                size += len(chunk.encode("utf-8", errors="surrogatepass"))
+                if size > limit:
+                    raise ParseError(f"input exceeds the {limit} byte parse limit")
+
+    @classmethod
+    def _read_parse_input(cls, handle: IO[Any]) -> str | bytes:
+        limit = cls._parse_input_byte_limit()
+        if limit is None:
+            return handle.read()
+        chunks: list[Any] = []
+        size = 0
+        binary = False
+        while True:
+            remaining = limit - size
+            if binary:
+                request = min(_PARSE_INPUT_CHUNK_SIZE, remaining + 1)
+            else:
+                # Until the first read, assume this may be a text stream.
+                request = max(1, min(_PARSE_INPUT_CHUNK_SIZE, remaining) // 4)
+            chunk = handle.read(request)
+            if not chunk:
+                break
+            binary = not isinstance(chunk, str)
+            size += (
+                len(chunk)
+                if binary
+                else len(chunk.encode("utf-8", errors="surrogatepass"))
+            )
+            if size > limit:
+                raise ParseError(f"input exceeds the {limit} byte parse limit")
+            chunks.append(chunk)
+        if isinstance(chunk, str):
+            return "".join(chunks)
+        return b"".join(chunks)
+
+    @classmethod
     def _from_handle(cls, storehandle):
-        storestring = storehandle.read()
+        storestring = cls._read_parse_input(storehandle)
         newstore = cls.parsestring(storestring)
         newstore.fileobj = storehandle
         newstore._assignname()

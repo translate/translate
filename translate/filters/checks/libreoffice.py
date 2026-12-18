@@ -58,6 +58,7 @@ libreofficeconfig = CheckerConfig(
         ("$", None),
     ],
     ignoretags=[
+        (None, "xml:lang", None),
         ("alt", "xml-lang", None),
         ("ahelp", "visibility", "visible"),
         ("img", "width", None),

@@ -32,11 +32,13 @@ both.
 `2 <https://doc.qt.io/qt-5/qstring.html#arg-2>`_
 """
 
+import re
+
 from lxml import etree
 
 from translate.lang import data
 from translate.misc.multistring import multistring
-from translate.misc.xml_helpers import safely_set_text
+from translate.misc.xml_helpers import namespaced, safely_set_text, valid_chars_only
 from translate.storage import lisa
 from translate.storage.placeables import general
 from translate.storage.workflow import StateEnum as state
@@ -80,6 +82,54 @@ OUTPUT_TRANS = str.maketrans(
 )
 
 
+# XML 1.0 cannot represent these UTF-16 code units as character data.
+BYTE_CHARACTERS = re.compile(r"([\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff])")
+# XPath returns the text nodes and inline bytes in document order, including
+# those inside plural forms when comparing whole translation nodes.
+BYTE_TEXT = etree.XPath(
+    ".//text() | .//*[local-name() = 'byte' and namespace-uri() = $namespace]",
+    smart_strings=False,
+)
+
+
+def _text_with_bytes(node):
+    # Qt reads each byte value into a QChar, a single UTF-16 code unit.
+    content = bytearray()
+    for part in BYTE_TEXT(node, namespace=etree.QName(node).namespace or ""):
+        if isinstance(part, str):
+            content.extend(part.encode("utf-16-le"))
+        else:
+            value = part.get("value", "")
+            try:
+                number = int(value[1:], 16) if value.startswith("x") else int(value)
+            except ValueError:
+                continue
+            if 0 < number <= 0xFFFFFFFF:
+                content.extend((number & 0xFFFF).to_bytes(2, "little"))
+    return content.decode("utf-16-le", errors="surrogatepass")
+
+
+def _read_text(node):
+    if (
+        len(node)
+        and node.find(namespaced(etree.QName(node).namespace, "byte")) is not None
+    ):
+        return _text_with_bytes(node)
+    return node.text
+
+
+def _write_text(node, text):
+    parts = BYTE_CHARACTERS.split(text) if text else [text]
+    safely_set_text(node, parts[0])
+    for character, tail in zip(parts[1::2], parts[2::2], strict=True):
+        # Qt ignores value="0" but reads a nonzero value through a 16-bit QChar.
+        value = ord(character) or 0x10000
+        byte = etree.SubElement(
+            node, namespaced(etree.QName(node).namespace, "byte"), value=f"x{value:x}"
+        )
+        byte.tail = valid_chars_only(tail)
+
+
 class tsunit(lisa.LISAunit):
     """A single term in the TS file."""
 
@@ -113,6 +163,17 @@ class tsunit(lisa.LISAunit):
     _context = None
     _locations = None
 
+    def __eq__(self, other):
+        # The XML string value alone does not retain plural form boundaries.
+        if (
+            isinstance(other, tsunit)
+            and self.hasplural()
+            and other.hasplural()
+            and self._plural_targets() != other._plural_targets()
+        ):
+            return False
+        return super().__eq__(other)
+
     def createlanguageNode(self, lang, text, purpose):  # ty:ignore[incompatible-method-override]
         """Returns an xml Element setup with given parameters."""
         assert purpose
@@ -122,7 +183,7 @@ class tsunit(lisa.LISAunit):
         # TODO: check language
         # lisa.setXMLlang(langset, lang)
 
-        safely_set_text(langset, text)
+        _write_text(langset, text)
         return langset
 
     def _getsourcenode(self):
@@ -140,24 +201,33 @@ class tsunit(lisa.LISAunit):
             n for n in [self._getsourcenode(), self._gettargetnode()] if n is not None
         ]
 
+    def getNodeText(self, languageNode, xml_space="preserve"):
+        if (
+            languageNode is not None
+            and languageNode.find(f".//{self.namespaced('byte')}") is not None
+        ):
+            return _text_with_bytes(languageNode)
+        return super().getNodeText(languageNode, xml_space)
+
     @lisa.LISAunit.source.getter
     def source(self):
         sourcenode = self._getsourcenode()
         if sourcenode is None:
             return None
-        # TODO: support <byte>. See bug 528.
-        text = sourcenode.text
+        text = _read_text(sourcenode)
         if self.hasplural():
             return multistring([text])
         return text
 
+    def _plural_targets(self):
+        nodes = self._gettargetnode().iterfind(self.namespaced("numerusform"))
+        return [_read_text(node) or "" for node in nodes]
+
     @property
     def target(self):
-        targetnode = self._gettargetnode()
         if self.hasplural():
-            numerus_nodes = targetnode.findall(self.namespaced("numerusform"))
-            return multistring([node.text or "" for node in numerus_nodes])
-        return targetnode.text or ""
+            return multistring(self._plural_targets())
+        return _read_text(self._gettargetnode()) or ""
 
     @target.setter
     def target(self, target) -> None:
@@ -186,9 +256,9 @@ class tsunit(lisa.LISAunit):
             self.xmlelement.set("numerus", "yes")
             for string in strings:
                 numerus = etree.SubElement(targetnode, self.namespaced("numerusform"))
-                safely_set_text(numerus, string or "")
+                _write_text(numerus, string or "")
         else:
-            safely_set_text(targetnode, target or "")
+            _write_text(targetnode, target or "")
 
     def hasplural(self):
         return self.xmlelement.get("numerus") == "yes"
@@ -458,7 +528,12 @@ class tsfile(lisa.LISAfile[tsunit]):
 <TS>
 </TS>
 """
-    XMLindent = {"indent": "    ", "skip": {"TS"}, "toplevel": False}
+    XMLindent = {
+        "indent": "    ",
+        "skip": {"TS"},
+        "toplevel": False,
+        "inline_tags": {"byte"},
+    }
     # For conformance with Qt output, write XML declaration with double quotes
     XMLuppercaseEncoding = False
     namespace = ""
@@ -612,9 +687,9 @@ class tsfile(lisa.LISAfile[tsunit]):
         root = self.document.getroot()
         # Iterate over empty tags without children and force empty text
         # This will prevent self-closing tags in pretty_print mode
-        # Qt Linguist does self-close the "location" elements though
+        # Qt Linguist self-closes location and byte elements.
         for e in root.xpath(
-            "//*[not(./node()) and not(text()) and not(name() = 'location')]"
+            "//*[not(./node()) and not(text()) and not(self::location or self::byte)]"
         ):
             e.text = ""
         super().serialize(out)

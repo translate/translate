@@ -13,7 +13,7 @@ dev = [
 ]
 docs = [
   # Always include docutils for type checking
-  "docutils==0.23.1",
+  "docutils==0.23.2",
   # Do not attempt to build doc on older Python
   "furo==2025.12.19; python_version >= '3.14'",
   "matplotlib==3.11.2; python_version >= '3.14'",
@@ -33,20 +33,20 @@ package-lint = [
   "twine==7.0.0"
 ]
 pre-commit = [
-  "prek==0.5.12"
+  "prek==0.6.1"
 ]
 pylint = [
-  "pylint==4.1.5"
+  "pylint==4.2.0"
 ]
 test = [
   "pytest-cov==7.1.0",
-  "pytest-xdist==3.8.0",
+  "pytest-xdist==3.9.0",
   "pytest==9.2.0",
-  "syrupy==7.0.3"
+  "syrupy==7.0.4"
 ]
 types = [
   "setuptools>=61.2",
-  "ty==1.0.0",
+  "ty==1.5.0",
   "types-lxml==2026.2.16"
 ]
 

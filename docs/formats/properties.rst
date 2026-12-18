@@ -30,6 +30,29 @@ GWT plural groups expose the default key as ``other`` and the ``[none]``
 variant as ``zero``. Named edits require the default and at least one named
 variant.
 
+.. _properties#delimiters:
+
+Keys and delimiters
+===================
+
+As in Java's ``Properties.load()``, a delimiter (``=``, ``:`` or whitespace) is
+escaped only when an odd number of backslashes precede it. After an even number
+of backslashes, which are escaped backslashes, the delimiter ends the key:
+
+.. code-block:: properties
+
+  # key "key\" (written key\\), value "value"
+  key\\=value
+  # key "key=name" (written key\=name), value "value"
+  key\=name=value
+
+Translate Toolkit 3.21.3 and earlier treated every delimiter after a backslash
+as escaped, so it read ``key\\=value`` as the key ``key\\=value`` with an empty
+value, and ``path\\ =old`` as the key ``path\\`` with a trailing space. The
+keys are used as PO locations by :doc:`/commands/prop2po`, so for such entries
+PO files extracted with an older version have different locations; regenerate
+them from the source file.
+
 .. _properties#not_implemented:
 
 Not implemented

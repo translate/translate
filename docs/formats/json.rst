@@ -45,6 +45,23 @@ Following JSON dialects are supported
 * `FormatJS <https://formatjs.io/docs/getting-started/message-extraction/>`_
 * `RESJSON <https://docs.rws.com/en-US/sdl-passolo-help-785448/add-in-for-javascript-object-notation-json-file-format-types-410873>`_ (JavaScript Resource File)
 
+Parsing limits
+--------------
+
+When loading a registered JSON store through
+``translate.storage.factory.getobject()``, pass ``max_units=N`` to limit unit
+extraction. When using a JSON store directly, wrap the parse or store
+construction in ``translate.storage.base.limit_parsed_units(N)``.
+
+With a limit active, the parser accepts up to the greater of 1 MiB and 1 KiB
+per remaining unit, counting text input in UTF-8 bytes. Before decoding
+the JSON document, each built-in store counts units according to its
+rules for metadata, grouped plurals, and duplicate object names. It allows
+up to ``max(1024, 32 * N + 1)`` object and array openings and separators
+outside strings, where ``N`` is the remaining unit allowance. Object and array
+nesting can reach 128 levels. Exceeding any limit raises
+``translate.storage.base.ParseError``.
+
 Go-i18n v2 plural objects
 -------------------------
 

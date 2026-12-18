@@ -20,11 +20,48 @@
 from io import BytesIO
 from operator import itemgetter
 
+import pytest
 from lxml import etree
 
-from translate.storage.xml_extract import extract, misc
+from translate.storage import po
+from translate.storage.xml_extract import extract, generate, misc
+
+
+def test_po_placeables_allow_sibling_reordering() -> None:
+    unit = po.pounit('<g id="0">First</g> then <g id="1">Second</g>')
+    unit.target = '<g id="1">Druhá</g> & <g id="0">první</g>'
+    source, target = generate.get_po_source_target_doms(unit)
+    assert [element.get("id") for element in source] == ["0", "1"]
+    assert [element.get("id") for element in target] == ["1", "0"]
+    assert "".join(target.itertext()) == "Druhá & první"
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        '<g id="0">First</g><g id="0">Second</g>',
+        '<g id="0"><g id="1">First</g></g>',
+        '<x id="0"/><g id="1">Second</g>',
+        '<g id="0">First</g>',
+    ],
+)
+def test_po_placeables_reject_structure_changes(target) -> None:
+    source = '<g id="0">First</g> and <g id="1">Second</g>'
+    with pytest.raises(generate.InvalidPOPlaceablesError):
+        generate.validate_po_target(source, target)
+
+
+def test_po_extraction_skips_empty_source_fragments() -> None:
+    store = po.pofile()
+    initial_count = len(store.units)
+    empty = extract.Translatable("p", "p[0]", etree.Element("p"), [])
+    add_unit = extract.make_postore_adder(store, extract.IdMaker(), "content.xml")
+    add_unit(None, empty)
+    assert len(store.units) == initial_count
+
 
 # reduce_tree
+
 
 test_tree_1 = (
     "a",

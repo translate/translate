@@ -1,0 +1,41 @@
+Translate Toolkit 3.21.2
+************************
+
+*Released on 3 December 2026*
+
+This release improves XML translation checks, fixes Java properties escapes
+and INI key handling, and enforces parsing limits for JSON and flat XML.
+
+Changes
+========
+
+Formats and Converters
+----------------------
+
+- Apply the optional unit limit before decoding JSON or building a flat XML
+  tree. With a limit active, also bound the size and structure of the input.
+- Read and write characters above U+FFFF as surrogate pairs in Java properties
+  Unicode escapes.
+- Reject new INI keys that would change their section or option name or create
+  additional entries when the file is read back.
+
+Quality Checks
+--------------
+
+- Allow sibling XML tags with the same nested structure to change order, so
+  translations can rearrange repeated links. Preserve full element names and
+  keep namespace declarations and protected attributes with their elements.
+- Allow translated language metadata in the default, LibreOffice, and
+  OpenOffice XML tag checks.
+
+Other
+-----
+
+- Update development and CI tools.
+
+Contributors
+============
+
+This release was made possible by the following contributors:
+
+Michal Čihař, Kristofers Jurevics, Mohith-Kumar28
