@@ -423,9 +423,13 @@ msgstr "Weiter"
 """
         proptemplate = r""""dir" = "C:\\
 tmp";
+
+/* Next button */
 "next" = "Next";
 """
         propexpected = r""""dir" = "D:\\tmp";
+
+/* Next button */
 "next" = "Weiter";
 """
         propfile = self.merge2prop(proptemplate, posource, personality="strings-utf8")
