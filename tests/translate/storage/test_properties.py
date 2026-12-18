@@ -958,6 +958,18 @@ key=value
         propfile = self.propparse("key=first\\\n \t\u00a0second", personality="mozilla")
         assert propfile.units[0].source == "first\u00a0second"
 
+    def test_leading_nbsp_on_first_line_is_kept(self) -> None:
+        """
+        The first line of a continuation keeps a leading no-break space too.
+
+        Only space, tab and form feed are skipped there, so a no-break space at
+        the start of the first line belongs to the value as well.
+        """
+        propfile = self.propparse(
+            "key=\u00a0first\\\n \t\u00a0second", personality="mozilla"
+        )
+        assert propfile.units[0].source == "\u00a0first\u00a0second"
+
     def test_key_value_delimiters_simple(self) -> None:
         """
         Test that we can handle colon, equals and space delimiter
