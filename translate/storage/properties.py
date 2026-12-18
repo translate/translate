@@ -1533,7 +1533,7 @@ class propfile(base.TranslationStore):
         line, ismissing = self._strip_missing_marker(line)
         line, inline_comments = self._strip_inline_comments(line)
         state.unit.delimiter, delimiter_pos = self.personality.find_delimiter(line)
-        state.unit.missing = ismissing
+        state.unit.missing = state.unit.explicitly_missing or ismissing
         self._add_inline_comments(state, inline_comments)
 
         if delimiter_pos == -1:

@@ -1070,6 +1070,7 @@ key=value
         unit = prop_store.units[0]
         assert unit.name == "longkey"
         assert unit.source == "value"
+        assert bytes(prop_store).decode() == "longkey=value\n"
 
         prop_store = self.propparse("key\\\n= value\nother=x\n")
         assert [(unit.name, unit.source) for unit in prop_store.units] == [
@@ -1872,6 +1873,15 @@ class TestXWiki(test_monolingual.TestMonolingualStore):
         assert propunit.name == "test_me"
         assert propunit.source == "I can code!"
         assert not propunit.missing
+
+    def test_missing_definition_with_key_line_continuation(self) -> None:
+        propsource = "### Missing: long\\\n    key=value\nother=x\n"
+        propfile = self.propparse(propsource)
+        assert [(unit.name, unit.missing) for unit in propfile.units] == [
+            ("longkey", True),
+            ("other", False),
+        ]
+        assert bytes(propfile).decode() == "### Missing: longkey=value\nother=x\n"
 
     def test_missing_definition(self) -> None:
         """Checks that a simple missing properties definition is parsed correctly."""
