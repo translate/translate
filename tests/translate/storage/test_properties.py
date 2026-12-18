@@ -980,6 +980,24 @@ key=value
         )
         assert propfile.units[0].source == "\u00a0first\u00a0second"
 
+    @mark.parametrize(
+        ("personality", "encoding"),
+        [("strings", "utf-16"), ("strings-utf8", "utf-8")],
+    )
+    def test_vertical_tab_on_continuation_line_is_stripped_for_strings(
+        self, personality, encoding
+    ) -> None:
+        """
+        The .strings dialects strip every whitespace character in front of a value.
+
+        Only the Java dialects skip just space, tab and form feed, so a vertical
+        tab opening a continuation line has to go here and stay there.
+        """
+        propfile = self.propparse(
+            '"key" = "value"\n\x0b;'.encode(encoding), personality=personality
+        )
+        assert propfile.units[0].source == "value"
+
     def test_key_value_delimiters_simple(self) -> None:
         """
         Test that we can handle colon, equals and space delimiter

@@ -351,10 +351,19 @@ class Dialect:
         """Strip unneeded characters from the key."""
         return _key_strip(key)
 
-    @staticmethod
-    def value_strip(value: str) -> str:
+    # Whitespace a dialect skips in front of a value. None strips every Unicode
+    # whitespace character; the Java dialects skip only space, tab and form feed.
+    value_leading_whitespace: str | None = _VALUE_LEADING_WHITESPACE
+
+    @classmethod
+    def strip_leading_whitespace(cls, value: str) -> str:
+        """Strip the whitespace this dialect skips in front of a value."""
+        return value.lstrip(cls.value_leading_whitespace)
+
+    @classmethod
+    def value_strip(cls, value: str) -> str:
         """Strip unneeded characters from the value."""
-        return value.lstrip(_VALUE_LEADING_WHITESPACE)
+        return value.lstrip(cls.value_leading_whitespace)
 
     @staticmethod
     def is_line_continuation(line: str) -> bool:
@@ -559,6 +568,8 @@ class DialectStrings(Dialect):
     hidden_comments = ["/* No comment provided by engineer. */"]
     preserve_blank_lines = True
     skip_key_quote_re = re.compile(r"^NS.*Description$")
+    # The .strings format strips every whitespace character in front of a value.
+    value_leading_whitespace = None
     encode_trans = str.maketrans(
         {
             "\\": "\\\\",
@@ -1148,6 +1159,8 @@ class DialectJoomla(Dialect):
             '"': '"_QQ_"',
         }
     )
+    # Joomla strips every whitespace character in front of a value.
+    value_leading_whitespace = None
 
     @staticmethod
     def value_strip(value):
@@ -1543,7 +1556,7 @@ class propfile(base.TranslationStore):
 
         state.unit.name = self.personality.key_strip(line[:delimiter_pos])
         value_part = line[delimiter_pos + 1 :]
-        stripped_value = value_part.lstrip(_VALUE_LEADING_WHITESPACE)
+        stripped_value = self.personality.strip_leading_whitespace(value_part)
         if self.personality.is_line_continuation(stripped_value):
             state.in_multiline_value = True
             state.unit.value = self.personality.strip_line_continuation(stripped_value)
@@ -1555,7 +1568,7 @@ class propfile(base.TranslationStore):
     def _append_multiline_value(
         self, state: _ParseState, line: str, linenum: int
     ) -> None:
-        state.unit.value += line.lstrip(_VALUE_LEADING_WHITESPACE)
+        state.unit.value += self.personality.strip_leading_whitespace(line)
         state.in_multiline_value = self.personality.is_line_continuation(
             state.unit.value
         )
