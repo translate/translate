@@ -514,6 +514,13 @@ class RecursiveOptionParser(optparse.OptionParser):
         elif (None, "*") in self.outputoptions:
             outputformat, fileprocessor = self.outputoptions[None, "*"]
         else:
+            if inputext is None:
+                formats = [fmt for fmt in self.inputformats if fmt not in {None, "*"}]
+                if (
+                    len(formats) == 1
+                    and (formats[0], templateext) in self.outputoptions
+                ):
+                    return self.outputoptions[formats[0], templateext]
             if self.usetemplates:
                 if inputext is None:
                     raise ValueError(
@@ -701,8 +708,24 @@ class RecursiveOptionParser(optparse.OptionParser):
     def openinputfile(options, fullinputpath):
         """Opens the input file."""
         if fullinputpath is None:
-            return sys.stdin
+            # Buffer standard input so it is seekable and binary like
+            # files opened with "rb".
+            stdin = getattr(sys.stdin, "buffer", sys.stdin)
+            contents = stdin.read()
+            inputfile = BytesIO(
+                contents if isinstance(contents, bytes) else contents.encode()
+            )
+            inputfile.name = "<stdin>"
+            return inputfile
         return open(fullinputpath, "rb")
+
+    def _open_conversion_input(self, options, fullinputpath):
+        inputfile = self.openinputfile(options, fullinputpath)
+        if fullinputpath is None:
+            formats = [fmt for fmt in self.inputformats if fmt not in {None, "*"}]
+            if len(formats) == 1:
+                inputfile.name = f"<stdin>.{formats[0]}"
+        return inputfile
 
     @staticmethod
     def openoutputfile(options, fulloutputpath):
@@ -736,7 +759,24 @@ class RecursiveOptionParser(optparse.OptionParser):
         self, fileprocessor, options, fullinputpath, fulloutputpath, fulltemplatepath
     ) -> bool:
         """Process an individual file."""
-        inputfile = self.openinputfile(options, fullinputpath)
+        return self._process_file(
+            fileprocessor,
+            options,
+            fullinputpath,
+            fulloutputpath,
+            fulltemplatepath,
+            self._open_conversion_input(options, fullinputpath),
+        )
+
+    def _process_file(
+        self,
+        fileprocessor,
+        options,
+        fullinputpath,
+        fulloutputpath,
+        fulltemplatepath,
+        inputfile,
+    ) -> bool:
         overwrites_input = fulloutputpath in {fullinputpath, fulltemplatepath}
         tempoutput = fulloutputpath and (self.buffer_output or overwrites_input)
         if tempoutput:
@@ -750,7 +790,7 @@ class RecursiveOptionParser(optparse.OptionParser):
                 inputfile, outputfile, templatefile, **passthroughoptions
             )
         finally:
-            if fullinputpath is not None:
+            if fullinputpath is not None and inputfile is not None:
                 inputfile.close()
         if result:
             if tempoutput:
