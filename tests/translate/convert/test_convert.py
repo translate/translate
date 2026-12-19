@@ -13,6 +13,18 @@ from translate.storage import po
 OPTION_RE = re.compile(r"^\s*-")
 
 
+class RecordingStdin:
+    """Standard input stand-in that records reads instead of blocking."""
+
+    def __init__(self) -> None:
+        self.readcount = 0
+        self.buffer = self
+
+    def read(self, *args, **kwargs) -> bytes:
+        self.readcount += 1
+        return b""
+
+
 class TestConvertCommand:
     """Tests running actual commands on files."""
 

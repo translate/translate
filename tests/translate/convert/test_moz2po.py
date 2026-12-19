@@ -64,9 +64,9 @@ class TestMoz2POCommand(test_convert.TestConvertCommand, TestMoz2PO):
     ]
 
     def test_copy_template_leaves_stdin_unread(self, monkeypatch) -> None:
-        stdin = BytesIO(b"unrelated input")
+        stdin = test_convert.RecordingStdin()
         monkeypatch.setattr(sys, "stdin", stdin)
         self.create_testfile("template.txt", "template contents")
         self.run_command("-", "output.txt", template="template.txt")
         assert self.read_testfile("output.txt") == b"template contents"
-        assert stdin.tell() == 0
+        assert stdin.readcount == 0

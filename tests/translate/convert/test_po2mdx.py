@@ -632,18 +632,6 @@ World.
         assert b"# Hello translated" in outputfile.getvalue()
 
 
-class _RecordingStdin:
-    """Standard input stand-in that records reads instead of blocking."""
-
-    def __init__(self) -> None:
-        self.readcount = 0
-        self.buffer = self
-
-    def read(self, *args, **kwargs) -> bytes:
-        self.readcount += 1
-        return b""
-
-
 class TestPO2MDXCommand(test_convert.TestConvertCommand):
     """Tests running actual po2mdx commands on files."""
 
@@ -698,7 +686,7 @@ msgstr "Monde."
 
     def test_directory_of_templates_does_not_read_stdin(self, monkeypatch) -> None:
         """A file input is converted without consuming standard input."""
-        stdin = _RecordingStdin()
+        stdin = test_convert.RecordingStdin()
         monkeypatch.setattr(sys, "stdin", stdin)
         self.given_mdx_template("template/page.mdx")
         self.given_translation_file()
