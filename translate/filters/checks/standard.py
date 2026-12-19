@@ -20,6 +20,8 @@
 """The standard set of checks for (source, target) translation pairs."""
 
 import re
+from bisect import bisect_right
+from collections import Counter
 
 from translate.filters import decoration, helpers, prefilters, spelling
 from translate.filters.checks.checker import TranslationChecker
@@ -59,6 +61,307 @@ printf_pat = re.compile(
 )
 
 anonvar_re = re.compile(r"^{[0-9]*}$")
+
+
+def _curlypaircloseslater(
+    marks: list[tuple[int, str]], match: dict[int, int], start: int, text: str
+) -> bool:
+    """
+    Whether the ‘ pair open at a word-final ’ is closed by a later ’.
+
+    The question is asked of the pair's own structure, in mark space:
+    walk the marks after the ’, jumping over each ‘…’ pair opened in
+    between (match holds its closer), and stop at the first ’ that
+    stands at the pair's own level. That ’ closes the pair later
+    when it is shaped like a closer: attached to no word on either
+    side. A ’ that ends a word (users’) belongs to that word, and a
+    word-initial ’ (’n) opens a word; neither closes this pair.
+    Pairs of other families in between neither open nor close it.
+    """
+    index = start
+    while index < len(marks):
+        pos, char = marks[index]
+        if char == "‘":
+            closer = match.get(index)
+            if closer is None:
+                return False
+            index = closer + 1
+        else:
+            before = text[pos - 1] if pos else ""
+            after = text[pos + 1] if pos + 1 < len(text) else ""
+            if not (before.isalnum() or before == "_") and not (
+                after.isalnum() or after == "_"
+            ):
+                return True
+            index += 1
+    return False
+
+
+def filtercurlyapostrophes(text: str) -> str:
+    """
+    Remove the curly apostrophes that are not quotation marks.
+
+    An apostrophe inside a word (l’utilisateur) or at its end is an
+    elision or a possessive: users’ carries no quotation, and neither
+    does the elision in l’« assistant ». A trailing ’ only quotes when
+    it closes an opening ‘ seen earlier in the same string, as in
+    ‘files’; it never closes “ or « (those close with ” and »), so a
+    possessive inside such a pair is grammatical on both sides of the
+    comparison and is removed like the in-word ones. A possessive can
+    also sit inside ‘…’ itself (‘users’ «file»’): there the word-final
+    ’ is the possessive, not the closer, when the pair it sits in is
+    closed by a later ’ of the pair's own structure.
+    """
+    # A ’ at the end of a word inside ‘…’ is ambiguous: it can close
+    # the quotation (‘files’) or be a possessive whose quotation is
+    # closed later (‘users’ «file»’). It is the possessive when the
+    # outstanding pair is closed by a later ’ at the pair's own
+    # level — a ’ that closes a pair opened in between, like the
+    # second pair of ‘files’ and ‘ok!’, belongs to that pair, not to
+    # this one. A ’ immediately after the candidate is read as the
+    # closer of a nested pair first (’’ closes two pairs), as the
+    # counts-only check before this filter read it.
+    marks = [(pos, char) for pos, char in enumerate(text) if char in "‘’"]
+    match: dict[int, int] = {}
+    stack: list[int] = []
+    for index, (_pos, char) in enumerate(marks):
+        if char == "‘":
+            stack.append(index)
+        elif stack:
+            match[stack.pop()] = index
+    markindex = {pos: index for index, (pos, _char) in enumerate(marks)}
+
+    chars: list[str] = []
+    openings = 0
+    for pos, char in enumerate(text):
+        if char == "‘":
+            openings += 1
+        elif char == "’":
+            before = text[pos - 1] if pos else ""
+            after = text[pos + 1] if pos + 1 < len(text) else ""
+            if before.isalnum() or before == "_":
+                if after.isalnum() or after == "_":
+                    continue
+                if (
+                    openings
+                    and after != "’"
+                    and _curlypaircloseslater(marks, match, markindex[pos] + 1, text)
+                ):
+                    continue
+                if openings:
+                    openings -= 1
+                else:
+                    continue
+            elif openings:
+                openings -= 1
+        chars.append(char)
+    return "".join(chars)
+
+
+# Quotation marks other than the ASCII single quote. punctranslate()
+# turns paired ', " and “” into «» for some languages, so these are
+# the marks a translation may use to render a converted pair.
+quotationmarks = '"“”‘’«»'
+
+# The directional members of quotationmarks. A converted pair has an
+# opening and a closing mark; a translation may render the pair with
+# any of the marks, but the balance of opening and closing marks may
+# not change: a closing mark may not turn into an opening one (or the
+# other way round). The ASCII double quote is directionless and can
+# stand in for either side of a pair, so it only counts in the total.
+openingmarks = "“‘«"
+closingmarks = "”’»"
+
+# The closing mark that pairs with each typographic opening mark, and
+# the opening mark that pairs with each closing one.
+pairedclosers = {"«": "»", "“": "”", "‘": "’"}
+pairedopeners = {closer: opener for opener, closer in pairedclosers.items()}
+
+
+def _pairingroles(expected: list[str] | tuple[str, ...]) -> tuple[str, ...]:
+    """The roles of the marks left unpaired, in stack order."""
+    return tuple(
+        "closing"
+        if mark in pairedopeners.values()
+        else '"'
+        if mark == '"'
+        else "opening"
+        for mark in expected
+    )
+
+
+def _backwardsopens(
+    positions: dict[str, list[int]], pos: int, opener: str, innermost: str
+) -> bool:
+    """
+    Whether a buried closing mark opens a backwards pair instead.
+
+    The mark is waited for by an outer pair while another pair is
+    nested inside it. It can still open a backwards pair of its own
+    when that pair's opener arrives before the innermost pair's
+    closer does: the backwards pair then lives and dies inside the
+    innermost pair, and the outer pair is closed by its own mark
+    later. When the innermost closer comes first, the two pairs
+    would cross, and the mark cannot open here.
+    """
+
+    def nextpos(mark: str) -> int | None:
+        places = positions.get(mark, [])
+        index = bisect_right(places, pos)
+        return places[index] if index < len(places) else None
+
+    opening = nextpos(opener)
+    if opening is None:
+        return False
+    closing = nextpos(innermost)
+    return closing is None or opening < closing
+
+
+def quotepairing(text: str) -> tuple[tuple[int, ...], tuple[str, ...]] | None:
+    """
+    Return the pairing signature of text, or None on a crossing mismatch.
+
+    The signature is the depth of each completed pair, in completion
+    order, followed by the roles of the marks left unpaired: "opening"
+    for an opening mark left unclosed, "closing" for a closing mark
+    whose backwards pair is left open, and '"' for an unpaired ASCII
+    double quote. The family and the direction of a pair do not enter
+    the signature: a converted pair may be rendered with any of the
+    typographic marks, forwards or backwards. What is judged is that
+    the pairs nest the same way and that the same roles are left over.
+
+    A typographic opening mark is closed by the mark of its own family:
+    ‘ is closed by ’, not by ». Marks of different families therefore
+    cannot cancel each other out. A pair written backwards (»…«) scans
+    as a pair too, as it did before this check existed, also nested
+    inside another pair: a closing mark that no open pair is waiting
+    for starts such a backwards pair, whose opener is due later. A
+    closing mark that an outer pair is waiting for, arriving while
+    another pair is nested inside it, opens a backwards pair of its
+    own when that pair closes inside the innermost pair (see
+    _backwardsopens); only when the two readings would cross is the
+    signature None, and the caller judges by the counts alone. The
+    ASCII double quote is directionless and pairs with itself; the
+    ASCII single quote is not judged here, its counts are the
+    caller's.
+    """
+    positions: dict[str, list[int]] = {}
+    for pos, char in enumerate(text):
+        if char in quotationmarks:
+            positions.setdefault(char, []).append(pos)
+
+    expected: list[str] = []
+    waiting: Counter[str] = Counter()
+    completed: list[int] = []
+    for pos, char in enumerate(text):
+        if char in pairedclosers:
+            if expected and expected[-1] == char:
+                # This opener closes a pair written backwards.
+                completed.append(len(expected))
+                expected.pop()
+                waiting[char] -= 1
+            else:
+                expected.append(pairedclosers[char])
+                waiting[pairedclosers[char]] += 1
+        elif char in closingmarks:
+            if expected and expected[-1] == char:
+                completed.append(len(expected))
+                expected.pop()
+                waiting[char] -= 1
+            elif waiting[char] == 0:
+                # No open pair is waiting for this mark: it starts a
+                # pair written backwards, whose opener is due later.
+                expected.append(pairedopeners[char])
+                waiting[pairedopeners[char]] += 1
+            elif _backwardsopens(positions, pos, pairedopeners[char], expected[-1]):
+                # An outer pair is waiting for this mark, but it opens
+                # a backwards pair that closes inside the innermost
+                # pair instead of crossing the two.
+                expected.append(pairedopeners[char])
+                waiting[pairedopeners[char]] += 1
+            else:
+                return None
+        elif char == '"':
+            if expected and expected[-1] == '"':
+                completed.append(len(expected))
+                expected.pop()
+                waiting['"'] -= 1
+            else:
+                expected.append('"')
+                waiting['"'] += 1
+    return (tuple(completed), _pairingroles(expected))
+
+
+def _pairing_admits(
+    signature: tuple[tuple[int, ...], tuple[str, ...]], text: str
+) -> bool:
+    """
+    Whether text admits a pairing parse with the given signature.
+
+    quotepairing() scans greedily: a mark that can close the
+    innermost open pair is read as its closer. The same marks often
+    admit the other reading — the mark opens a pair written
+    backwards, nested where the greedy scan saw a sibling — and the
+    two readings are the same quotation structure, as the mirror of
+    a nested pair shows («A “B »C« D” E»). The reading matters the
+    other way too: two half pairs the source left over («note”) can
+    be read in the target as the one pair they belong to («note»),
+    which repairs the source's marks rather than changing them.
+    This recognizer explores the alternative readings: a parse must
+    complete pairs at exactly the signature's depths, in order, and
+    leave exactly the signature's unpaired roles. The exploration
+    is bounded; a text too ambiguous to explore is not admitted.
+    """
+    completed, roles = signature
+    states: set[tuple[tuple[str, ...], int]] = {((), 0)}
+    for char in text:
+        if char not in quotationmarks:
+            continue
+        new: set[tuple[tuple[str, ...], int]] = set()
+        for stack, used in states:
+            if char in pairedclosers:
+                if (
+                    stack
+                    and stack[-1] == char
+                    and used < len(completed)
+                    and completed[used] == len(stack)
+                ):
+                    # This opener closes a pair written backwards.
+                    new.add((stack[:-1], used + 1))
+                new.add(((*stack, pairedclosers[char]), used))
+            elif char in closingmarks:
+                if (
+                    stack
+                    and stack[-1] == char
+                    and used < len(completed)
+                    and completed[used] == len(stack)
+                ):
+                    new.add((stack[:-1], used + 1))
+                # Or it opens a pair written backwards.
+                new.add(((*stack, pairedopeners[char]), used))
+            else:  # '"'
+                if (
+                    stack
+                    and stack[-1] == '"'
+                    and used < len(completed)
+                    and completed[used] == len(stack)
+                ):
+                    new.add((stack[:-1], used + 1))
+                new.add(((*stack, '"'), used))
+        states = new
+        if len(states) > 20000:
+            return False
+    return any(
+        used == len(completed) and _pairingroles(stack) == roles
+        for stack, used in states
+    )
+
+
+def guillemets_created(before: str, after: str) -> bool:
+    """Whether punctuation translation created guillemets from single quotes."""
+    return ("'" in before or "`" in before) and (
+        after.count("«") > before.count("«") or after.count("»") > before.count("»")
+    )
 
 
 class StandardChecker(TranslationChecker):
@@ -233,11 +536,89 @@ class StandardChecker(TranslationChecker):
         str1 = self.filterwordswithpunctuation(
             self.filteraccelerators(self.filtervariables(str1))
         )
+        # Keep the text before punctuation translation: for some
+        # languages punctranslate() turns single quotes into guillemets,
+        # which erases the difference between single and double quotes.
+        source = str1
         str1 = self.config.lang.punctranslate(str1)
 
         str2 = self.filterwordswithpunctuation(
             self.filteraccelerators(self.filtervariables(str2))
         )
+
+        # Judge the guillemet comparison below on the text with markup
+        # stripped, as doublequoting() does: quotes inside tag
+        # attributes are not quotation marks and must not be counted
+        # on either side. The stripped view of the converted source is
+        # made by converting the stripped text, not by stripping the
+        # converted text: the conversion can turn attribute quotes
+        # into guillemets (e.g. <a href = 'http'>, where the spaces
+        # defeat its attribute protection), and a converted value
+        # holding '>' would then break the tag match and leak the
+        # rest of the value into the text as if it were a quotation
+        # mark. The comparison is needed whenever punctuation
+        # translation created guillemets from single quotes, in the
+        # raw text or in the stripped text.
+        stripped = self.filterxml(source)
+        source_naked = filtercurlyapostrophes(stripped)
+        str1_naked = filtercurlyapostrophes(self.config.lang.punctranslate(stripped))
+        if guillemets_created(source, str1) or guillemets_created(
+            source_naked, str1_naked
+        ):
+            # The single quotes in the source became guillemets, so a
+            # translation using double quotes instead has the same
+            # number of single quotes as the converted source (none)
+            # and the plain count below cannot spot the change. Compare
+            # the whole quoting family instead, in the terms the
+            # conversion itself uses: punctranslate() turns paired ',
+            # " and “” into «», so a translation may render a
+            # converted pair with any of the typographic marks («»,
+            # “” or ‘’) or keep the double quotes the source had.
+            # What it may not do is change the number of quotation
+            # marks or their balance of opening and closing marks,
+            # keep single quotes the conversion removed, or
+            # introduce ASCII double quotes the source did not have.
+            # Escaped and doubled apostrophes are left untouched by
+            # the conversion, so their counts must match as well, as
+            # they do in the plain comparison below.
+            # The counts and the balance in the comparison below are
+            # not enough on their own: an opening mark of one family
+            # and a closing mark of another add up and balance out
+            # (‘File»), so the target's marks must also pair up with
+            # the same structure as the converted source: the same
+            # pairs, nested the same way, and the same roles left
+            # unpaired (an unclosed opening in the source may be an
+            # unclosed opening of another family in the target). A
+            # source whose own marks cross is judged by the counts
+            # alone, as before.
+            # The pairing comparison also admits the target whose
+            # marks only scan differently because a mark was read
+            # as a closer where it can open a backwards pair: the
+            # two readings are the same quotation structure (see
+            # _pairing_admits), whether the difference is a pair
+            # nested in the mirror direction or two half pairs the
+            # source left over that the target renders paired.
+            str2_naked = filtercurlyapostrophes(self.filterxml(str2))
+            source_pairing = quotepairing(str1_naked)
+            target_pairing = quotepairing(str2_naked)
+            if (
+                helpers.countmatch(str1_naked, str2_naked, "'")
+                and helpers.countsmatch(str1_naked, str2_naked, ("''", "\\'"))
+                and sum(str1_naked.count(mark) for mark in quotationmarks)
+                == sum(str2_naked.count(mark) for mark in quotationmarks)
+                and sum(str1_naked.count(mark) for mark in openingmarks)
+                - sum(str1_naked.count(mark) for mark in closingmarks)
+                == sum(str2_naked.count(mark) for mark in openingmarks)
+                - sum(str2_naked.count(mark) for mark in closingmarks)
+                and str2_naked.count('"') <= source_naked.count('"')
+                and (
+                    source_pairing is None
+                    or target_pairing == source_pairing
+                    or _pairing_admits(source_pairing, str2_naked)
+                )
+            ):
+                return True
+            raise FilterFailure("Different quotation marks")
 
         if helpers.countsmatch(str1, str2, ("'", "''", "\\'")):
             return True
@@ -255,10 +636,43 @@ class StandardChecker(TranslationChecker):
         """
         str1 = self.filteraccelerators(self.filtervariables(str1))
         str1 = self.filterxml(str1)
+        # Keep the text before punctuation translation: for some
+        # languages punctranslate() turns single quotes into guillemets,
+        # which erases the difference between single and double quotes.
+        source = str1
         str1 = self.config.lang.punctranslate(str1)
 
         str2 = self.filteraccelerators(self.filtervariables(str2))
         str2 = self.filterxml(str2)
+
+        # Judge the bypass on the same apostrophe-filtered text that
+        # singlequoting() uses: punctranslate() turns contraction
+        # apostrophes (It's, user's) into guillemets, and counting
+        # those would let a translation that drops the real guillemets
+        # slip past this check.
+        guard_source = self.filterwordswithpunctuation(source)
+        guard_str1 = self.config.lang.punctranslate(guard_source)
+        if (
+            '"' not in source
+            and "“" not in source
+            and "”" not in source
+            and (
+                guard_str1.count("«") > guard_source.count("«")
+                or guard_str1.count("»") > guard_source.count("»")
+            )
+        ):
+            # The source has no double quotes, so the guillemets the
+            # conversion created came from single quotes. Those are
+            # not double quoting: singlequoting() is the check that
+            # judges them. Guillemets the source already had are this
+            # check's own, though: the translation must keep at least
+            # those, in each direction, whatever it does with the
+            # created ones.
+            if str2.count("«") >= source.count("«") and str2.count("»") >= source.count(
+                "»"
+            ):
+                return True
+            raise FilterFailure("Different quotation marks")
 
         if helpers.countsmatch(str1, str2, ('"', '""', '\\"', "«", "»", "“", "”")):
             return True
