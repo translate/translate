@@ -60,6 +60,8 @@ printf_pat = re.compile(
 
 anonvar_re = re.compile(r"^{[0-9]*}$")
 
+hebrew_quote_translation = str.maketrans({"„": '"', "“": '"', "”": '"'})
+
 
 class StandardChecker(TranslationChecker):
     """The basic test suite for source -> target translations."""
@@ -259,6 +261,13 @@ class StandardChecker(TranslationChecker):
 
         str2 = self.filteraccelerators(self.filtervariables(str2))
         str2 = self.filterxml(str2)
+
+        if self.config.lang.code.startswith("he"):
+            # Hebrew quotations use „ as the opening mark and ” or “ as the
+            # closing mark. Normalize them to compare delimiter counts rather
+            # than requiring the same code points as the English source.
+            str1 = str1.translate(hebrew_quote_translation)
+            str2 = str2.translate(hebrew_quote_translation)
 
         if helpers.countsmatch(str1, str2, ('"', '""', '\\"', "«", "»", "“", "”")):
             return True
