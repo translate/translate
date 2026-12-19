@@ -462,6 +462,12 @@ class I18NextUnit(JsonNestedUnit):
             count = len(self._target.strings)
             is_list = isinstance(self._item, list)
             if not is_list or count != len(self._item):
+                # Only limit newly generated labels. Existing v3 keys can
+                # represent more forms than the locale's CLDR rules.
+                plural_tags = self._store.get_plural_tags(self.target)  # ty:ignore[missing-union-attribute]
+                if count > len(plural_tags):
+                    count = len(plural_tags)
+                    self._target.extra_strings = self._target.extra_strings[: count - 1]
                 if not is_list:
                     self._item = [self._item]
                 # Generate new plural labels
@@ -483,11 +489,6 @@ class I18NextUnit(JsonNestedUnit):
         if not isinstance(self.target, multistring):
             super().storevalues(output)
         else:
-            plural_tags = self._store.get_plural_tags(self.target)  # ty:ignore[missing-union-attribute]
-            if len(self.target.strings) > len(plural_tags):
-                self.target.extra_strings = self.target.extra_strings[
-                    : len(plural_tags) - 1
-                ]
             self._fixup_item()
             for i, value in enumerate(self.target.strings):
                 self.storevalue(output, value, override_key=self._item[i])
@@ -559,10 +560,10 @@ class I18NextFile(JsonNestedFile):
         if isinstance(data, dict):
             for key, items in self._i18next_groups(data):
                 if items:
-                    unit = self.UnitClass(
-                        multistring([data[item] for item in items]), items
-                    )
+                    unit = self.UnitClass(multistring([data[item] for item in items]))
                     unit.set_unitid(prev.extend("key", key))
+                    # set_unitid sets the base key; retain the actual labels.
+                    unit._item = items
                     yield unit
                 else:
                     yield from self._extract_units(

@@ -1205,6 +1205,30 @@ class TestI18NextStore(test_monolingual.TestMonolingualStore):
 
         assert bytes(store).decode() == JSON_I18NEXT_NESTED_ARRAY
 
+    @mark.parametrize(
+        ("language", "forms"),
+        [
+            ("he", ["one", "two", "tens", "other"]),
+            ("jv", ["zero", "other"]),
+            (None, ["one", "few", "many"]),
+        ],
+    )
+    def test_preserve_numbered_plurals(self, language, forms) -> None:
+        store = self.StoreClass()
+        if language:
+            store.settargetlanguage(language)
+        original = {f"item_{i}": value for i, value in enumerate(forms)}
+        store.parse(json.dumps(original))
+
+        assert json.loads(bytes(store)) == original
+        assert store.units[0].target.strings == forms
+
+        store.units[0].target.extra_strings[-1] = "edited"
+        assert json.loads(bytes(store)) == {
+            **original,
+            f"item_{len(forms) - 1}": "edited",
+        }
+
     def test_new_plural(self) -> None:
         EXPECTED = """{
     "simple": "the singular",

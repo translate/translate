@@ -34,7 +34,9 @@ Example:
 Following JSON dialects are supported
 
 * Plain JSON files.
-* i18next v3 & v4
+* i18next v3 & v4.
+  When the number of forms stays the same, v3 preserves the original plural
+  keys even if the locale is unknown or its CLDR plural rules differ.
 * Web Extension i18n
 * `go-i18n v1 & v2 <https://github.com/nicksnyder/go-i18n>`_
   V1 translation objects preserve explicit plural identifiers and empty forms. Use ``unit.plural_forms`` to edit them by name.
