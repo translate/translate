@@ -3,7 +3,7 @@ from io import BytesIO
 from pytest import mark
 
 from translate.convert import pot2po
-from translate.storage import po
+from translate.storage import po, xliff2
 
 from . import test_convert
 
@@ -927,6 +927,30 @@ msgstr ""
         print(f"Output:\n{newpo}")
         print(f"Expected:\n{expected}")
         assert bytes(newpo).decode("utf-8") == expected
+
+    def test_xliff2(self) -> None:
+        """XLIFF 2.0 template and translation are read with the XLIFF 2.0 parser."""
+        potsource = """<?xml version="1.0" encoding="UTF-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:2.0" version="2.0" srcLang="en">
+  <file id="f1">
+    <unit id="food"><segment><source>Food</source></segment></unit>
+    <unit id="new"><segment><source>New</source></segment></unit>
+  </file>
+</xliff>
+"""
+        posource = """<?xml version="1.0" encoding="UTF-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:2.0" version="2.0" srcLang="en" trgLang="de">
+  <file id="f1">
+    <unit id="food"><segment state="translated"><source>Food</source><target>Essen</target></segment></unit>
+  </file>
+</xliff>
+"""
+        newxliff = xliff2.Xliff2File.parsestring(
+            self.convertpot_raw(potsource, posource).encode()
+        )
+        assert [unit.source for unit in newxliff.units] == ["Food", "New"]
+        assert newxliff.units[0].target == "Essen"
+        assert not newxliff.units[1].target
 
 
 class TestPOT2POCommand(test_convert.TestConvertCommand, TestPOT2PO):
