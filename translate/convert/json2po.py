@@ -125,7 +125,7 @@ def convertjson(
             input_store, duplicatestyle=duplicatestyle
         )
     else:
-        template_store = store_class(template_file)
+        template_store = store_class(template_file, filter=filter)
         output_store = convertor.merge_store(
             template_store, input_store, blankmsgstr=pot, duplicatestyle=duplicatestyle
         )
