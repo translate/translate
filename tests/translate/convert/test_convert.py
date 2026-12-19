@@ -245,3 +245,21 @@ msgstr "<br/>"
         )
 
         assert convert.should_output_store(store, 70) is False
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="requires named pipes")
+def test_timestamp_does_not_skip_fifo_input(tmp_path) -> None:
+    catalog = tmp_path / "input.po"
+    os.mkfifo(catalog)
+    template = tmp_path / "template.txt"
+    template.write_bytes(b"updated")
+    output = tmp_path / "output.txt"
+    output.write_bytes(b"stale")
+    os.utime(catalog, (1000, 1000))
+    os.utime(template, (1000, 1000))
+    os.utime(output, (2000, 2000))
+
+    parser = convert.ConvertOptionParser({"po": ("txt", convert.copytemplate)})
+    options = SimpleNamespace(input=catalog, timestamp=True)
+    assert parser._process_template(convert.copytemplate, options, output, template)
+    assert output.read_bytes() == b"updated"

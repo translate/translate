@@ -302,6 +302,14 @@ class ConvertOptionParser(optrecurse.RecursiveOptionParser):
         else:
             timecheck_output_path = fulloutputpath
 
+        processor = getattr(fileprocessor, "__func__", fileprocessor)
+        if fullinputpath is None and (
+            processor is copytemplate or processor is Replacer.searchreplacetemplate
+        ):
+            return self._process_template(
+                fileprocessor, options, fulloutputpath, fulltemplatepath
+            )
+
         if options.timestamp and _output_is_newer(
             fullinputpath, timecheck_output_path, fulltemplatepath
         ):
@@ -640,7 +648,7 @@ def _output_is_newer(input_path, output_path, template_path=None):
     if not input_path or not output_path:
         return False
 
-    if not os.path.exists(input_path) or not os.path.exists(output_path):
+    if not os.path.isfile(input_path) or not os.path.isfile(output_path):
         return False
 
     input_mtime = os.path.getmtime(input_path)
@@ -649,7 +657,7 @@ def _output_is_newer(input_path, output_path, template_path=None):
     if output_mtime <= input_mtime:
         return False
     return not template_path or (
-        os.path.exists(template_path) and output_mtime > os.path.getmtime(template_path)
+        os.path.isfile(template_path) and output_mtime > os.path.getmtime(template_path)
     )
 
 

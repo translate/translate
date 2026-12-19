@@ -790,6 +790,8 @@ class RecursiveOptionParser(optparse.OptionParser):
                 inputfile, outputfile, templatefile, **passthroughoptions
             )
         finally:
+            if templatefile is not None:
+                templatefile.close()
             if fullinputpath is not None and inputfile is not None:
                 inputfile.close()
         if result:
