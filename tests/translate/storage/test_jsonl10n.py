@@ -1229,6 +1229,34 @@ class TestI18NextStore(test_monolingual.TestMonolingualStore):
             f"item_{len(forms) - 1}": "edited",
         }
 
+    @mark.parametrize("key", ["item", "price"])
+    def test_rename_numbered_plurals(self, key) -> None:
+        store = self.StoreClass()
+        store.settargetlanguage("he")
+        forms = ["one", "two", "tens", "other"]
+        store.parse(json.dumps({"shop": {f"item_{i}": v for i, v in enumerate(forms)}}))
+
+        unit = store.units[0]
+        unit.setid(f".shop.{key}")
+        forms[-1] = "edited"
+        unit.target.extra_strings[-1] = forms[-1]
+        saved = bytes(store)
+
+        assert json.loads(saved) == {
+            "shop": {f"{key}_{i}": v for i, v in enumerate(forms)}
+        }
+        assert store.units[0].target.strings == forms
+
+    def test_rename_generated_plurals(self) -> None:
+        store = self.StoreClass()
+        store.settargetlanguage("en")
+        unit = self.StoreClass.UnitClass(multistring(["one", "many"]), "item")
+        store.addunit(unit)
+        assert json.loads(bytes(store)) == {"item": "one", "item_plural": "many"}
+
+        unit.setid("price")
+        assert json.loads(bytes(store)) == {"price": "one", "price_plural": "many"}
+
     def test_new_plural(self) -> None:
         EXPECTED = """{
     "simple": "the singular",
