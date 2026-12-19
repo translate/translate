@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import os
+import re
 from functools import lru_cache
 from importlib import import_module
 from typing import BinaryIO
@@ -155,6 +156,36 @@ def _guess_extension(storefile):
     return extension
 
 
+_XLIFF2_ROOT_RE = re.compile(
+    rb"""<xliff\b[^>]*?(?:\bversion\s*=\s*["']2\.|urn:oasis:names:tc:xliff:document:2\.)"""
+)
+
+
+def _read_start(storefile, decomp=None) -> bytes:
+    """Read the beginning of a file without consuming a file object."""
+    if isinstance(storefile, str):
+        if not os.path.isfile(storefile):
+            return b""
+        opener = import_class(*decompressclass[decomp]) if decomp else open
+        with opener(storefile, "rb") as handle:
+            return handle.read(1000)
+    if decomp:
+        return b""
+    position = storefile.tell()
+    start = storefile.read(1000)
+    storefile.seek(position)
+    return start
+
+
+def _is_xliff2(storefile, decomp=None) -> bool:
+    """Check whether an XLIFF file declares version 2.x on its root element."""
+    try:
+        start = _read_start(storefile, decomp)
+    except (AttributeError, OSError, ValueError):
+        return False
+    return _XLIFF2_ROOT_RE.search(start) is not None
+
+
 def _get_dummy_name(storefile) -> str:
     """
     Provides a dummy name for a file object without a name attribute, by
@@ -208,10 +239,10 @@ def getclass(
     if ignore and storefilename.endswith(ignore):
         storefilename = storefilename[: -len(ignore)]
     ext = localfiletype
+    decomp = None
     if ext is None:
         root, ext = os.path.splitext(storefilename)
         ext = ext[len(os.path.extsep) :].lower()
-        decomp = None
         if ext in decompressclass:
             decomp = ext
             root, ext = os.path.splitext(root)
@@ -231,6 +262,13 @@ def getclass(
             storeclass = import_class(*classes_str[ext], "translate.storage")
     except KeyError:
         raise ValueError(f"Unknown filetype ({storefilename})") from None
+    # XLIFF 1.x and 2.x share the file extensions, pick the parser by content
+    if (
+        not classes
+        and classes_str.get(ext) == ("xliff", "Xliff1File")
+        and _is_xliff2(storefile, decomp)
+    ):
+        storeclass = import_class("xliff2", "Xliff2File", "translate.storage")
     return storeclass
 
 
