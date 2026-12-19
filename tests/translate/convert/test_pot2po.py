@@ -1,5 +1,7 @@
+import os
 from io import BytesIO
 
+import pytest
 from pytest import mark
 
 from translate.convert import pot2po
@@ -941,4 +943,153 @@ class TestPOT2POCommand(test_convert.TestConvertCommand, TestPOT2PO):
         "--tm",
         "-s MIN_SIMILARITY, --similarity=MIN_SIMILARITY",
         "--nofuzzymatching",
+        "--multilang",
     ]
+
+    def test_multilang_directory_and_lc_messages(self) -> None:
+        """Update multiple POT files across multiple language subdirectories."""
+        self.create_testfile(
+            "pot/messages.pot",
+            'msgid "Hello"\nmsgstr ""\n\nmsgid "New message"\nmsgstr ""\n',
+        )
+        self.create_testfile(
+            "pot/nested/extra.pot",
+            'msgid "Extra"\nmsgstr ""\n',
+        )
+        # Direct language layout: locales/de/
+        self.create_testfile(
+            "locales/de/messages.po",
+            'msgid "Hello"\nmsgstr "Hallo"\n\nmsgid "Old"\nmsgstr "Alt"\n',
+        )
+        self.create_testfile(
+            "locales/de/nested/extra.po",
+            'msgid "Extra"\nmsgstr "Zusatz"\n',
+        )
+        # Standard gettext/pybabel layout: locales/fr/LC_MESSAGES/
+        self.create_testfile(
+            "locales/fr/LC_MESSAGES/messages.po",
+            'msgid "Hello"\nmsgstr "Bonjour"\n',
+        )
+        # Unrelated directory without PO files should be ignored
+        self.create_testfile("locales/notes/readme.txt", "ignore me")
+
+        self.run_command(
+            "--multilang",
+            "-i",
+            "pot",
+            "-t",
+            "locales",
+            "-o",
+            "locales",
+        )
+
+        de_messages = po.pofile(self.read_testfile("locales/de/messages.po"))
+        assert de_messages.findunit("Hello").target == "Hallo"
+        assert de_messages.findunit("New message").target == ""
+        assert any(u.isobsolete() and u.source == "Old" for u in de_messages.units)
+
+        de_extra = po.pofile(self.read_testfile("locales/de/nested/extra.po"))
+        assert de_extra.findunit("Extra").target == "Zusatz"
+
+        fr_messages = po.pofile(
+            self.read_testfile("locales/fr/LC_MESSAGES/messages.po")
+        )
+        assert fr_messages.findunit("Hello").target == "Bonjour"
+        assert fr_messages.findunit("New message").target == ""
+
+        # Missing PO file for an existing language should be initialized
+        fr_extra = po.pofile(
+            self.read_testfile("locales/fr/LC_MESSAGES/nested/extra.po")
+        )
+        assert fr_extra.findunit("Extra").target == ""
+
+        # Unrelated directory should not receive generated PO files
+        assert not os.path.exists(self.get_testfilename("locales/notes/messages.po"))
+
+    def test_multilang_single_pot_separate_output(self) -> None:
+        """Update a single POT file across languages into a new output directory."""
+        self.create_testfile(
+            "messages.pot",
+            'msgid "Save"\nmsgstr ""\n\nmsgid "Cancel"\nmsgstr ""\n',
+        )
+        self.create_testfile(
+            "old_locales/de/LC_MESSAGES/messages.po",
+            'msgid "Save"\nmsgstr "Speichern"\n',
+        )
+        self.create_testfile(
+            "old_locales/es/LC_MESSAGES/messages.po",
+            'msgid "Save"\nmsgstr "Guardar"\n',
+        )
+
+        self.run_command(
+            "--multilang",
+            "-i",
+            "messages.pot",
+            "-t",
+            "old_locales",
+            "-o",
+            "new_locales",
+        )
+
+        de_po = po.pofile(self.read_testfile("new_locales/de/LC_MESSAGES/messages.po"))
+        assert de_po.findunit("Save").target == "Speichern"
+        assert de_po.findunit("Cancel").target == ""
+
+        es_po = po.pofile(self.read_testfile("new_locales/es/LC_MESSAGES/messages.po"))
+        assert es_po.findunit("Save").target == "Guardar"
+        assert es_po.findunit("Cancel").target == ""
+
+    def test_multilang_exclude_and_without_template(self) -> None:
+        """Initialize languages in an existing output directory while honoring -x."""
+        self.create_testfile("pot/app.pot", 'msgid "Open"\nmsgstr ""\n')
+        self.create_testfile("locales/de/app.po", 'msgid "Open"\nmsgstr "Old"\n')
+        self.create_testfile("locales/skip/app.po", 'msgid "Open"\nmsgstr "Skip"\n')
+
+        self.run_command(
+            "--multilang",
+            "-x",
+            "skip",
+            "-i",
+            "pot",
+            "-o",
+            "locales",
+        )
+
+        de_po = po.pofile(self.read_testfile("locales/de/app.po"))
+        assert de_po.findunit("Open").target == ""
+
+        # Excluded directory must remain untouched
+        skip_po = po.pofile(self.read_testfile("locales/skip/app.po"))
+        assert skip_po.findunit("Open").target == "Skip"
+
+    def test_multilang_errors_on_missing_languages(self) -> None:
+        """Error cleanly when no language subdirectories are found."""
+        self.create_testfile("pot/app.pot", 'msgid "Open"\nmsgstr ""\n')
+        os.makedirs(self.get_testfilename("empty_locales"))
+
+        with pytest.raises(SystemExit):
+            self.run_command(
+                "--multilang",
+                "-i",
+                "pot",
+                "-t",
+                "empty_locales",
+                "-o",
+                "empty_locales",
+            )
+
+    def test_multilang_errors_on_file_template(self) -> None:
+        """Error cleanly when template is a file instead of a directory."""
+        self.create_testfile("pot/app.pot", 'msgid "Open"\nmsgstr ""\n')
+        self.create_testfile("single.po", 'msgid "Open"\nmsgstr "Offen"\n')
+
+        with pytest.raises(SystemExit):
+            self.run_command(
+                "--multilang",
+                "-i",
+                "pot",
+                "-t",
+                "single.po",
+                "-o",
+                "out_locales",
+            )
