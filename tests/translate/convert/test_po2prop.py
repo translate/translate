@@ -346,7 +346,7 @@ msgstr " translated "
 msgid "By using {{clientShortname}} you agree to the {{terms_of_use}} and {{privacy_notice}}."
 msgstr ""
 """
-        proptemplate = r"""legal_text_and_links3=By using {{clientShortname}} you agree to the {{terms_of_use}} \\
+        proptemplate = r"""legal_text_and_links3=By using {{clientShortname}} you agree to the {{terms_of_use}} \
   and {{privacy_notice}}.
 """
         propexpected = """legal_text_and_links3=By using {{clientShortname}} you agree to the {{terms_of_use}} and {{privacy_notice}}.\n"""
@@ -356,6 +356,84 @@ msgstr ""
         propfile = self.merge2prop(proptemplate, posource, remove_untranslated=True)
         print(propfile)
         assert propfile == ""  # We drop the key
+
+    def test_merging_value_ending_in_escaped_backslash(self) -> None:
+        """Check that an even run of backslashes at the end does not continue the line."""
+        posource = r"""#: dir
+msgid "C:\\temp\\"
+msgstr "D:\\tmp\\"
+
+#: next
+msgid "Next"
+msgstr "Weiter"
+"""
+        proptemplate = r"""dir=C:\\temp\\
+next=Next
+"""
+        propexpected = r"""dir=D:\\tmp\\
+next=Weiter
+"""
+        propfile = self.merge2prop(proptemplate, posource)
+        assert propfile == propexpected
+
+    def test_merging_multiline_ending_in_escaped_backslash(self) -> None:
+        """Check that a continuation line ending in an escaped backslash ends the value."""
+        posource = r"""#: dir
+msgid "C:\\temp\\"
+msgstr "D:\\tmp\\"
+
+#: next
+msgid "Next"
+msgstr "Weiter"
+"""
+        proptemplate = r"""dir=C:\\\
+    temp\\
+next=Next
+"""
+        propexpected = r"""dir=D:\\tmp\\
+next=Weiter
+"""
+        propfile = self.merge2prop(proptemplate, posource)
+        assert propfile == propexpected
+
+    def test_merging_multiline_ending_in_escaped_space(self) -> None:
+        """Check that a continuation line ending in an escaped space ends the value."""
+        posource = """#: greeting
+msgid "Hello world "
+msgstr "Hallo Welt"
+
+#: next
+msgid "Next"
+msgstr "Weiter"
+"""
+        proptemplate = "greeting=Hello \\\n    world\\ \nnext=Next\n"
+        propexpected = "greeting=Hallo Welt\nnext=Weiter\n"
+        propfile = self.merge2prop(proptemplate, posource)
+        assert propfile == propexpected
+
+    def test_merging_strings_multiline_after_escaped_backslash(self) -> None:
+        """Check that a .strings value still continues after an escaped backslash."""
+        posource = r"""#: dir
+msgid "C:\\\ntmp"
+msgstr "D:\\tmp"
+
+#: next
+msgid "Next"
+msgstr "Weiter"
+"""
+        proptemplate = r""""dir" = "C:\\
+tmp";
+
+/* Next button */
+"next" = "Next";
+"""
+        propexpected = r""""dir" = "D:\\tmp";
+
+/* Next button */
+"next" = "Weiter";
+"""
+        propfile = self.merge2prop(proptemplate, posource, personality="strings-utf8")
+        assert propfile == propexpected
 
     def test_merging_untranslated_comments(self) -> None:
         """Check merging untranslated entries with comments."""
