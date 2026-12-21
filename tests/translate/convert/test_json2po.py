@@ -210,6 +210,23 @@ msgstr ""
         assert 'msgid "Keep me"' in po_text
         assert 'msgid "Drop me"' not in po_text
 
+    def test_convertjson_filter_with_template(self) -> None:
+        """Filter also limits the units taken from the template."""
+        output = BytesIO()
+        assert (
+            json2po.convertjson(
+                BytesIO(b'{"keep": "Garder", "drop": "Jeter"}'),
+                output,
+                BytesIO(b'{"keep": "Keep me", "new": "New", "drop": "Drop me"}'),
+                filter="keep,new",
+            )
+            == 1
+        )
+        po_text = output.getvalue().decode("utf-8")
+        assert 'msgid "Keep me"\nmsgstr "Garder"' in po_text
+        assert 'msgid "New"\nmsgstr ""' in po_text
+        assert "Drop me" not in po_text
+
     def test_convertjson_filter_with_webextension(self) -> None:
         """Combining --filter with webextension personality raises ValueError."""
         with pytest.raises(ValueError, match="--filter is not supported"):
