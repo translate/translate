@@ -438,6 +438,8 @@ class I18NextUnit(JsonNestedUnit):
     See https://www.i18next.com/
     """
 
+    _plural_suffixes: tuple[str, ...] = ()
+
     @staticmethod
     def _is_valid_suffix(suffix: str) -> bool:
         return suffix == "0"
@@ -460,8 +462,17 @@ class I18NextUnit(JsonNestedUnit):
     def _fixup_item(self) -> None:
         if isinstance(self._target, multistring):
             count = len(self._target.strings)
+            if self._plural_suffixes and isinstance(self._item, str):
+                self._item = [self._item + suffix for suffix in self._plural_suffixes]
             is_list = isinstance(self._item, list)
             if not is_list or count != len(self._item):
+                self._plural_suffixes = ()
+                # Only limit newly generated labels. Existing v3 keys can
+                # represent more forms than the locale's CLDR rules.
+                plural_tags = self._store.get_plural_tags(self.target)  # ty:ignore[missing-union-attribute]
+                if count > len(plural_tags):
+                    count = len(plural_tags)
+                    self._target.extra_strings = self._target.extra_strings[: count - 1]
                 if not is_list:
                     self._item = [self._item]
                 # Generate new plural labels
@@ -483,11 +494,6 @@ class I18NextUnit(JsonNestedUnit):
         if not isinstance(self.target, multistring):
             super().storevalues(output)
         else:
-            plural_tags = self._store.get_plural_tags(self.target)  # ty:ignore[missing-union-attribute]
-            if len(self.target.strings) > len(plural_tags):
-                self.target.extra_strings = self.target.extra_strings[
-                    : len(plural_tags) - 1
-                ]
             self._fixup_item()
             for i, value in enumerate(self.target.strings):
                 self.storevalue(output, value, override_key=self._item[i])
@@ -559,10 +565,12 @@ class I18NextFile(JsonNestedFile):
         if isinstance(data, dict):
             for key, items in self._i18next_groups(data):
                 if items:
-                    unit = self.UnitClass(
-                        multistring([data[item] for item in items]), items
-                    )
+                    unit = self.UnitClass(multistring([data[item] for item in items]))
                     unit.set_unitid(prev.extend("key", key))
+                    # setid replaces the base key, so keep the suffixes separately.
+                    unit._plural_suffixes = tuple(
+                        item.removeprefix(key) for item in items
+                    )
                     yield unit
                 else:
                     yield from self._extract_units(
