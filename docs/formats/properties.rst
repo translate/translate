@@ -53,6 +53,29 @@ keys are used as PO locations by :doc:`/commands/prop2po`, so for such entries
 PO files extracted with an older version have different locations; regenerate
 them from the source file.
 
+.. _properties#whitespace:
+
+Whitespace in front of a value
+==============================
+
+As in Java's ``Properties.load()``, only space, tab and form feed are skipped in
+front of a value. Other Unicode whitespace, such as a no-break space, belongs to
+the value and survives a read and write round trip, on the first line and on
+continuation lines:
+
+.. code-block:: properties
+
+  # value "\u00a0a": the no-break space is part of it
+  key=\u00a0a
+
+Earlier releases used a plain ``lstrip()`` here, which also removed a no-break
+space and the other Unicode whitespace that Java keeps, so a value starting with
+one lost it when the file was read back.
+
+The Apple ``.strings`` dialects are the exception: they strip every whitespace
+character in front of a value, as they always have, and Joomla files strip both
+ends of the value.
+
 .. _properties#not_implemented:
 
 Not implemented
