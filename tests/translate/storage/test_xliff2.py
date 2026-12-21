@@ -593,6 +593,184 @@ class TestXLIFF2file(test_base.TestTranslationStore):
 """
         )
 
+    def test_unit_notes(self) -> None:
+        """Test that notes are read from and written to the unit."""
+        xliff2_content = b"""<?xml version="1.0" encoding="UTF-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:2.0" version="2.0" srcLang="en" trgLang="de">
+  <file id="f1">
+    <unit id="greeting">
+      <notes>
+        <note category="description">Shown on the start page.</note>
+      </notes>
+      <segment>
+        <source>Hello</source>
+      </segment>
+    </unit>
+  </file>
+</xliff>
+"""
+        store = xliff2.Xliff2File.parsestring(xliff2_content)
+        unit = store.units[0]
+        assert unit.getnotes() == "Shown on the start page."
+        assert unit.getnotes(origin="description") == "Shown on the start page."
+
+        unit.addnote("Added note", origin="translator")
+        assert unit.getnotes() == "Shown on the start page.\nAdded note"
+        assert bytes(store).decode() == xliff2_content.decode().replace(
+            "</note>\n",
+            '</note>\n        <note category="translator">Added note</note>\n',
+        )
+
+        unit.removenotes(origin="translator")
+        assert bytes(store) == xliff2_content
+
+        unit.removenotes()
+        assert not unit.getnotes()
+        assert (
+            bytes(store).decode()
+            == """<?xml version="1.0" encoding="UTF-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:2.0" version="2.0" srcLang="en" trgLang="de">
+  <file id="f1">
+    <unit id="greeting">
+      <segment>
+        <source>Hello</source>
+      </segment>
+    </unit>
+  </file>
+</xliff>
+"""
+        )
+
+    def test_add_note_after_extensions(self) -> None:
+        """Test that new notes follow extensions and precede original data."""
+        xliff2_content = b"""<?xml version="1.0" encoding="UTF-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:2.0" xmlns:mda="urn:oasis:names:tc:xliff:metadata:2.0" version="2.0" srcLang="en" trgLang="de">
+  <file id="f1">
+    <unit id="greeting">
+      <mda:metadata>
+        <mda:metaGroup>
+          <mda:meta type="screen">start</mda:meta>
+        </mda:metaGroup>
+      </mda:metadata>
+      <originalData>
+        <data id="d1">&lt;br/&gt;</data>
+      </originalData>
+      <segment>
+        <source>Hello</source>
+      </segment>
+    </unit>
+  </file>
+</xliff>
+"""
+        store = xliff2.Xliff2File.parsestring(xliff2_content)
+        store.units[0].addnote("Added note")
+        assert bytes(store).decode() == xliff2_content.decode().replace(
+            "      <originalData>\n",
+            "      <notes>\n"
+            "        <note>Added note</note>\n"
+            "      </notes>\n"
+            "      <originalData>\n",
+        )
+
+        store.units[0].removenotes()
+        assert bytes(store) == xliff2_content
+
+    def test_notes_shared_by_segments(self) -> None:
+        """Test that all segments of a unit share its notes."""
+        xliff2_content = b"""<?xml version="1.0" encoding="UTF-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:2.0" version="2.0" srcLang="en" trgLang="de">
+  <file id="f1">
+    <unit id="greeting">
+      <segment id="s1">
+        <source>Hello.</source>
+      </segment>
+      <segment id="s2">
+        <source>Welcome.</source>
+      </segment>
+    </unit>
+  </file>
+</xliff>
+"""
+        store = xliff2.Xliff2File.parsestring(xliff2_content)
+        store.units[1].addnote("Applies to the whole unit")
+        assert store.units[0].getnotes() == "Applies to the whole unit"
+        assert store.units[1].getnotes() == "Applies to the whole unit"
+        assert bytes(store).decode() == xliff2_content.decode().replace(
+            '      <segment id="s1">\n',
+            "      <notes>\n"
+            "        <note>Applies to the whole unit</note>\n"
+            "      </notes>\n"
+            '      <segment id="s1">\n',
+        )
+
+    def test_add_unit_with_note(self) -> None:
+        xliff2_content = b"""<?xml version="1.0" encoding="UTF-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:2.0" version="2.0" srcLang="en" trgLang="fr">
+  <file id="f1">
+  </file>
+</xliff>
+"""
+        store = xliff2.Xliff2File.parsestring(xliff2_content)
+        unit = self.StoreClass.UnitClass("source")
+        unit.addnote("Note")
+        store.addunit(unit)
+        assert (
+            bytes(store).decode()
+            == """<?xml version="1.0" encoding="UTF-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:2.0" version="2.0" srcLang="en" trgLang="fr">
+  <file id="f1">
+    <unit>
+      <notes>
+        <note>Note</note>
+      </notes>
+      <segment xml:space="preserve"><source>source</source>
+      </segment>
+    </unit>
+  </file>
+</xliff>
+"""
+        )
+
+    def test_notes_inside_segment(self) -> None:
+        """Test notes that earlier versions wrote inside the segment."""
+        xliff2_content = b"""<?xml version="1.0" encoding="UTF-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:2.0" version="2.0" srcLang="en" trgLang="de">
+  <file id="f1">
+    <unit id="greeting">
+      <notes>
+        <note>Unit note</note>
+      </notes>
+      <segment>
+        <source>Hello</source>
+        <notes>
+          <note>Segment note</note>
+        </notes>
+      </segment>
+    </unit>
+  </file>
+</xliff>
+"""
+        store = xliff2.Xliff2File.parsestring(xliff2_content)
+        unit = store.units[0]
+        assert unit.getnotes() == "Unit note\nSegment note"
+
+        unit.removenotes()
+        assert not unit.getnotes()
+        assert (
+            bytes(store).decode()
+            == """<?xml version="1.0" encoding="UTF-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:2.0" version="2.0" srcLang="en" trgLang="de">
+  <file id="f1">
+    <unit id="greeting">
+      <segment>
+        <source>Hello</source>
+      </segment>
+    </unit>
+  </file>
+</xliff>
+"""
+        )
+
     def test_states(self) -> None:
         """Test that segments without IDs get auto-generated IDs."""
         xliff2_content = b"""<?xml version="1.0" encoding="UTF-8"?>
