@@ -1390,6 +1390,7 @@ class _ParseState:
 
     unit: propunit
     in_multiline_value: bool = False
+    key_continuation: str | None = None
     in_multiline_comment: bool = False
     was_header: bool = False
     unit_start_line: int = 1
@@ -1444,6 +1445,10 @@ class propfile(base.TranslationStore):
             line = rstripeol(line)
             if state.in_multiline_value:
                 self._append_multiline_value(state, line, linenum)
+            elif state.key_continuation is not None:
+                line = state.key_continuation + line.lstrip()
+                state.key_continuation = None
+                self._consume_entry_line(state, line, linenum)
             elif self._is_comment_line(state, line):
                 self._consume_comment_line(state, line)
             elif not line.strip():
@@ -1451,6 +1456,8 @@ class propfile(base.TranslationStore):
             else:
                 self._consume_entry_line(state, line, linenum)
         # see if there is a leftover one...
+        if state.key_continuation is not None:
+            self._consume_entry_line(state, state.key_continuation, linenum)
         if state.in_multiline_value or any(state.unit.comments):
             self._finalize_current_unit(state)
 
@@ -1526,10 +1533,13 @@ class propfile(base.TranslationStore):
         line, ismissing = self._strip_missing_marker(line)
         line, inline_comments = self._strip_inline_comments(line)
         state.unit.delimiter, delimiter_pos = self.personality.find_delimiter(line)
-        state.unit.missing = ismissing
+        state.unit.missing = state.unit.explicitly_missing or ismissing
         self._add_inline_comments(state, inline_comments)
 
         if delimiter_pos == -1:
+            if issubclass(self.personality, DialectJava) and is_line_continuation(line):
+                state.key_continuation = line[:-1]
+                return
             state.unit.name = self.personality.key_strip(line)
             state.unit.value = ""
             state.unit.delimiter = ""
