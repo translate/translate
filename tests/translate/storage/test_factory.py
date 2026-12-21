@@ -6,7 +6,7 @@ from io import BytesIO
 
 import pytest
 
-from translate.storage import factory, po, poxliff, wordfast, xliff
+from translate.storage import factory, po, poxliff, wordfast, xliff, xliff2
 
 
 def classname(filename):
@@ -146,6 +146,27 @@ class TestXliffFactory(BaseTestFactory):
 </body>
 </file>
 </xliff>"""
+
+
+class TestXliff2Factory(BaseTestFactory):
+    expected_instance = xliff2.Xliff2File
+    filename = "dummy.xliff"
+    file_content = b"""<?xml version="1.0" encoding="utf-8"?>
+<xliff version="2.0" xmlns="urn:oasis:names:tc:xliff:document:2.0" srcLang="en" trgLang="de">
+<file id="f1">
+  <unit id="u1">
+    <segment>
+      <source>test</source>
+      <target>rest</target>
+    </segment>
+  </unit>
+</file>
+</xliff>"""
+
+
+class TestXliff2NamespaceOnlyFactory(TestXliff2Factory):
+    filename = "dummy.xlf"
+    file_content = TestXliff2Factory.file_content.replace(b'version="2.0" ', b"")
 
 
 class TestPOXliffFactory(BaseTestFactory):
