@@ -146,7 +146,9 @@ def test_forward_reference_survives_inline_translation(
 
 
 def test_abbreviation_definitions_keep_separate_lines() -> None:
-    source = b"Regular\ntext.\n\n*[HTML]: Hyper Text Markup Language\n*[W3C]:  Consortium\n"
+    source = (
+        b"Regular\ntext.\n\n*[HTML]: Hyper Text Markup Language\n*[W3C]:  Consortium\n"
+    )
     store = markdown.MarkdownFile(
         BytesIO(source), callback=lambda text: text.replace("Consortium", "Consorcio")
     )
