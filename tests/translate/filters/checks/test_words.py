@@ -45,6 +45,8 @@ def test_doublewords() -> None:
     # Words that are also repeated in the source are not an error (issue 1178)
     assert passes(stdchecker.doublewords, "abc %s %s", "def %s %s")
     assert passes(stdchecker.doublewords, "Visit Bora Bora", "Besoek Bora Bora")
+    # The number of repetitions does not have to match
+    assert passes(stdchecker.doublewords, "abc %s %s", "def %s %s %s")
     # Other repeated words are still an error
     assert fails(stdchecker.doublewords, "Visit Bora Bora", "Besoek die die Bora Bora")
     assert fails(stdchecker.doublewords, "Visit Bora Bora", "Besoek Bora Bora die die")
