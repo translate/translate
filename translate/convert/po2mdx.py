@@ -123,8 +123,8 @@ class PO2MDXOptionParser(convert.ConvertOptionParser):
 
     def recursiveprocess_by_templates(self, options) -> None:
         """Recurse through directories and process files, by templates."""
-        inputfile = self.openinputfile(options, options.input)
-        self.inputstore = po.pofile(inputfile)
+        with self.openinputfile(options, options.input) as inputfile:
+            self.inputstore = po.pofile(inputfile)
         templatefiles = self.recurse_template_files(options)
         self.ensurerecursiveoutputdirexists(options)
         progress_bar = ProgressBar(options.progress, templatefiles)
@@ -134,10 +134,9 @@ class PO2MDXOptionParser(convert.ConvertOptionParser):
             fulloutputpath = os.path.join(options.output, outputpath)
             self.checkoutputsubdir(options, os.path.dirname(outputpath))
             try:
-                success = self.processfile(
+                success = self._process_template(
                     self.process_file_with_fixed_inputstore,
                     options,
-                    None,
                     fulloutputpath,
                     fulltemplatepath,
                 )

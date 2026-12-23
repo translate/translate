@@ -273,6 +273,22 @@ class ConvertOptionParser(optrecurse.RecursiveOptionParser):
             self.error(str(e))
         self.recursiveprocess(options)
 
+    def _process_template(
+        self, fileprocessor, options, fulloutputpath, fulltemplatepath
+    ):
+        if options.timestamp and _output_is_newer(
+            options.input, fulloutputpath, fulltemplatepath
+        ):
+            return False
+        return self._process_file(
+            fileprocessor,
+            options,
+            options.input,
+            fulloutputpath,
+            fulltemplatepath,
+            None,
+        )
+
     def processfile(
         self, fileprocessor, options, fullinputpath, fulloutputpath, fulltemplatepath
     ):
@@ -286,7 +302,17 @@ class ConvertOptionParser(optrecurse.RecursiveOptionParser):
         else:
             timecheck_output_path = fulloutputpath
 
-        if options.timestamp and _output_is_newer(fullinputpath, timecheck_output_path):
+        processor = getattr(fileprocessor, "__func__", fileprocessor)
+        if fullinputpath is None and (
+            processor is copytemplate or processor is Replacer.searchreplacetemplate
+        ):
+            return self._process_template(
+                fileprocessor, options, fulloutputpath, fulltemplatepath
+            )
+
+        if options.timestamp and _output_is_newer(
+            fullinputpath, timecheck_output_path, fulltemplatepath
+        ):
             return False
 
         return super().processfile(
@@ -590,11 +616,13 @@ class ArchiveConvertOptionParser(ConvertOptionParser):
         self, fileprocessor, options, fullinputpath, fulloutputpath, fulltemplatepath
     ):
         """Run an individual conversion."""
-        if options.timestamp and _output_is_newer(fullinputpath, fulloutputpath):
+        if options.timestamp and _output_is_newer(
+            fullinputpath, fulloutputpath, fulltemplatepath
+        ):
             return False
 
         if self.isarchive(options.output, "output"):
-            inputfile = self.openinputfile(options, fullinputpath)
+            inputfile = self._open_conversion_input(options, fullinputpath)
             # TODO: handle writing back to same archive as input/template
             templatefile = self.opentemplatefile(options, fulltemplatepath)
             outputfile = self.openoutputfile(options, fulloutputpath)
@@ -612,21 +640,25 @@ class ArchiveConvertOptionParser(ConvertOptionParser):
         )
 
 
-def _output_is_newer(input_path, output_path):
+def _output_is_newer(input_path, output_path, template_path=None):
     """
-    Check if input_path was not modified since output_path was generated,
+    Check if the input and template were unmodified since the output was generated,
     used to avoid needless regeneration of output.
     """
     if not input_path or not output_path:
         return False
 
-    if not os.path.exists(input_path) or not os.path.exists(output_path):
+    if not os.path.isfile(input_path) or not os.path.isfile(output_path):
         return False
 
     input_mtime = os.path.getmtime(input_path)
     output_mtime = os.path.getmtime(output_path)
 
-    return output_mtime > input_mtime
+    if output_mtime <= input_mtime:
+        return False
+    return not template_path or (
+        os.path.isfile(template_path) and output_mtime > os.path.getmtime(template_path)
+    )
 
 
 def should_output_store(store, threshold):

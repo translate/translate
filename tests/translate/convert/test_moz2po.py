@@ -1,3 +1,4 @@
+import sys
 from io import BytesIO
 
 from translate.convert import moz2po, prop2po
@@ -61,3 +62,11 @@ class TestMoz2POCommand(test_convert.TestConvertCommand, TestMoz2PO):
         "-P, --pot",
         "-t TEMPLATE, --template=TEMPLATE",
     ]
+
+    def test_copy_template_leaves_stdin_unread(self, monkeypatch) -> None:
+        stdin = test_convert.RecordingStdin()
+        monkeypatch.setattr(sys, "stdin", stdin)
+        self.create_testfile("template.txt", "template contents")
+        self.run_command("-", "output.txt", template="template.txt")
+        assert self.read_testfile("output.txt") == b"template contents"
+        assert stdin.readcount == 0
