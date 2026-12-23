@@ -136,6 +136,20 @@ def test_printf() -> None:
     assert passes(stdchecker.printf, "_%1%_ %1%", "_%1%_ %1%")
     # Boost absolute tabulations.
     assert passes(stdchecker.printf, "%1%, %2%, %|40t|%3%", "%1%, %2%, %|40t|%3%")
+    # Literal percentages in non-printf source strings with suffixed target percentages (issue #3388).
+    assert passes(
+        stdchecker.printf,
+        "However we cannot guarantee they are 100% accurate or error-free.",
+        "Mindazonáltal nem garantálható, hogy ez 100%-osan pontos és hibamentes.",
+    )
+    assert passes(stdchecker.printf, "50% off!", "50%-kal olcsóbb!")
+    # Escaped %% in printf strings should not swallow the following suffix as a format specifier.
+    assert passes(stdchecker.printf, "Progress: %d%%", "Folyamat: %d%%-os")
+    assert passes(stdchecker.printf, "100%% accurate", "100%%-osan pontos")
+    # Unescaped % in a real printf string (source uses %d or %%) must still fail.
+    assert fails(stdchecker.printf, "Progress: %d%%", "Folyamat: %d%-os")
+    assert fails(stdchecker.printf, "100%% accurate", "100%-osan pontos")
+    assert fails(stdchecker.printf, "Non-matching printf variables", "Ek is %s")
 
 
 def test_pythonbraceformat() -> None:

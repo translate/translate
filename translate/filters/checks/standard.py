@@ -58,6 +58,29 @@ printf_pat = re.compile(
     re.VERBOSE,
 )
 
+# Left-to-right tokenizer for printf scanning: consumes escaped ``%%`` pairs
+# before matching format specifiers so ``%%-os`` is not parsed as ``%-o``, and
+# records bare unescaped ``%`` characters that prove a string is not printf.
+_printf_token_pat = re.compile(
+    rf"(?P<escaped>%%)|{printf_pat.pattern}|(?P<bare>%)",
+    re.VERBOSE,
+)
+
+
+def _scan_printf(text: str) -> tuple[list[re.Match[str]], bool]:
+    """Return ``(placeholder_matches, has_bare_percent)`` for *text*."""
+    matches: list[re.Match[str]] = []
+    has_bare_percent = False
+    for match in _printf_token_pat.finditer(text):
+        if match.group("escaped"):
+            continue
+        if match.group("bare"):
+            has_bare_percent = True
+            continue
+        matches.append(match)
+    return matches, has_bare_percent
+
+
 anonvar_re = re.compile(r"^{[0-9]*}$")
 
 
@@ -379,7 +402,17 @@ class StandardChecker(TranslationChecker):
         if "hasplural" in self.__dict__:
             plural = self.hasplural
 
-        for var_num2, match2 in enumerate(printf_pat.finditer(str2)):
+        matches1, has_bare_percent1 = _scan_printf(str1)
+        # If the source has no printf placeholders and contains a bare literal
+        # '%' (such as "100% accurate"), the string is not a printf format
+        # string, so suffixed percentages in translations (e.g. "100%-osan")
+        # should not be flagged as printf specifiers.
+        if not matches1 and has_bare_percent1:
+            return 1
+
+        matches2, _ = _scan_printf(str2)
+
+        for var_num2, match2 in enumerate(matches2):
             count2 = var_num2 + 1
             str2ord = (
                 match2.group("ord")
@@ -395,7 +428,7 @@ class StandardChecker(TranslationChecker):
                 str1ord = None
                 gotmatch = False
 
-                for var_num1, match1 in enumerate(printf_pat.finditer(str1)):
+                for var_num1, match1 in enumerate(matches1):
                     count1 = var_num1 + 1
                     localstr1ord = (
                         match1.group("ord")
@@ -433,7 +466,7 @@ class StandardChecker(TranslationChecker):
             elif str2key:
                 str1key = None
 
-                for var_num1, match1 in enumerate(printf_pat.finditer(str1)):
+                for var_num1, match1 in enumerate(matches1):
                     count1 = var_num1 + 1
                     str1fullvar = (
                         match1.group("fullvar")
@@ -456,7 +489,7 @@ class StandardChecker(TranslationChecker):
                 if str1key is None:
                     raise FilterFailure(f"Added printf variable: {match2.group()}")
             else:
-                for var_num1, match1 in enumerate(printf_pat.finditer(str1)):
+                for var_num1, match1 in enumerate(matches1):
                     count1 = var_num1 + 1
                     str1fullvar = (
                         match1.group("fullvar")
@@ -473,13 +506,9 @@ class StandardChecker(TranslationChecker):
                             f"Different printf variable: {match2.group()}"
                         )
 
-        if count2 is None:
-            str1_variables = [m.group() for m in printf_pat.finditer(str1)]
-
-            if str1_variables:
-                raise FilterFailure(
-                    f"Missing printf variable: {', '.join(str1_variables)}"
-                )
+        if count2 is None and matches1:
+            str1_variables = [m.group() for m in matches1]
+            raise FilterFailure(f"Missing printf variable: {', '.join(str1_variables)}")
 
         if (count1 or count2) and (count1 != count2):
             raise FilterFailure("Different number of printf variables")
