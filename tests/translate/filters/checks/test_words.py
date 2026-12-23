@@ -42,6 +42,16 @@ def test_doublewords() -> None:
         "Line one <br> <br> line two",
         "Lyn een <br> <br> lyn twee",
     )
+    # Words that are also repeated in the source are not an error (issue 1178)
+    assert passes(stdchecker.doublewords, "abc %s %s", "def %s %s")
+    assert passes(stdchecker.doublewords, "Visit Bora Bora", "Besoek Bora Bora")
+    # The number of repetitions does not have to match
+    assert passes(stdchecker.doublewords, "abc %s %s", "def %s %s %s")
+    # Other repeated words are still an error
+    assert fails(stdchecker.doublewords, "Visit Bora Bora", "Besoek die die Bora Bora")
+    assert fails(stdchecker.doublewords, "Visit Bora Bora", "Besoek Bora Bora die die")
+    # The word has to be repeated in the source, not only used there
+    assert fails(stdchecker.doublewords, "Visit Bora", "Besoek Bora Bora")
     # In some language certain double words are not errors
     st_checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="st"))
     assert passes(
