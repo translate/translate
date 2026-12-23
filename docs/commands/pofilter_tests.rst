@@ -234,6 +234,7 @@ Checks for repeated words in the translation.
 
 Words that have been repeated in a translation will be highlighted with this
 test e.g. "the the", "a a".  These are generally typos that need correcting.
+Words that are also repeated in the original, e.g. "%s %s", are ignored.
 Some languages may have valid repeated words in their structure, in that case
 either ignore those instances or switch this test off using the
 :opt:`--excludefilters` option.
