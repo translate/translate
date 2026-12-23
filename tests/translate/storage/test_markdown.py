@@ -145,6 +145,26 @@ def test_forward_reference_survives_inline_translation(
     assert store.filesrc == "Lire [le guide][Guide].\n\n[Guide]: <guide path> 'Title'\n"
 
 
+def test_abbreviation_definitions_keep_separate_lines() -> None:
+    source = b"Regular\ntext.\n\n*[HTML]: Hyper Text Markup Language\n*[W3C]:  Consortium\n"
+    store = markdown.MarkdownFile(
+        BytesIO(source), callback=lambda text: text.replace("Consortium", "Consorcio")
+    )
+    assert store.filesrc == (
+        "Regular text.\n\n*[HTML]: Hyper Text Markup Language\n*[W3C]:  Consorcio\n"
+    )
+    assert [unit.source for unit in store.units] == [
+        "Regular text.",
+        "Hyper Text Markup Language",
+        "Consortium",
+    ]
+
+
+def test_abbreviation_like_line_in_prose_still_wraps() -> None:
+    store = markdown.MarkdownFile(BytesIO(b"*[HTML]: example\ncontinued here\n"))
+    assert store.filesrc == "*[HTML]: example continued here\n"
+
+
 def test_tables_keep_pipes_and_surplus_cells_on_reparse() -> None:
     source = r"""| Name | Example |
 | ---- | ------- |
