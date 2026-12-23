@@ -269,6 +269,7 @@ class ConvertOptionParser(optrecurse.RecursiveOptionParser):
         could not be processed. Callers passing *argv* keep control of the
         process and can check ``has_errors``.
         """
+        self.has_errors = False
         self.set_usage()
         options, _args = self.parse_args(argv)
         self.inputformats = self.filterinputformats(options)

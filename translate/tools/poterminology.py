@@ -499,6 +499,7 @@ class TerminologyOptionParser(optrecurse.RecursiveOptionParser):
     def run(self) -> None:
         """Parses the arguments, and runs recursiveprocess with the resulting options."""
         self.files = 0
+        self.has_errors = False
         options, _args = self.parse_args()
         self.extractor = TerminologyExtractor(
             foldtitle=options.foldtitle,

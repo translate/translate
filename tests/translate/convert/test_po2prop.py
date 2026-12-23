@@ -651,9 +651,9 @@ msgstr "Ahoj"
 
     def test_missing_template_exit_status(self, tmp_path, monkeypatch) -> None:
         """Without a template nothing can be converted, so exit with status 1."""
-        source = tmp_path / "bogus.po"
-        source.write_text("not a po file\n")
-        argv = ["po2prop", "-i", str(source), "-o", str(tmp_path / "bogus.properties")]
+        source = tmp_path / "test.po"
+        source.write_text('#: key\nmsgid "a"\nmsgstr "b"\n')
+        argv = ["po2prop", "-i", str(source), "-o", str(tmp_path / "test.properties")]
         monkeypatch.setattr(sys, "argv", argv)
 
         with pytest.raises(SystemExit) as excinfo:

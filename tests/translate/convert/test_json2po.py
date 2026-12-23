@@ -289,3 +289,10 @@ class TestJson2POCommand(test_convert.TestConvertCommand, TestJson2PO):
             json2po.main()
 
         assert excinfo.value.code == 1
+
+    def test_invalid_input_python_call(self, tmp_path) -> None:
+        """Calling main() with argv returns normally when a file fails."""
+        source = tmp_path / "invalid.json"
+        source.write_text('{"a": "b}')
+
+        json2po.main(["--errorlevel=none", str(source), str(tmp_path / "out.po")])

@@ -461,6 +461,7 @@ class GrepOptionParser(optrecurse.RecursiveOptionParser):
 
     def run(self) -> None:
         """Parses the arguments, and runs recursiveprocess with the resulting options."""
+        self.has_errors = False
         options, _args = self.parse_args()
         options.checkfilter = GrepFilter(
             options.searchstring,

@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from translate.convert import convert
 from translate.filters import pofilter
 from translate.misc import optrecurse
 from translate.tools import pogrep, poterminology
@@ -1227,6 +1228,24 @@ class TestExitStatus:
         self.run_parser(monkeypatch, inputdir, tmp_path / "out")
 
         assert "Attempting to create" in caplog.text
+
+    def test_empty_exc_info_is_not_an_error(self) -> None:
+        parser = optrecurse.RecursiveOptionParser({"txt": ("po", _noop_processor)})
+        parser.warning("message", None, (None, None, None))
+        assert not parser.has_errors
+
+    def test_reused_parser_forgets_previous_errors(self, tmp_path) -> None:
+        parser = convert.ConvertOptionParser({"txt": ("po", _write_unless_bad)})
+        source = tmp_path / "a.txt"
+        argv = ["--progress=none", str(source), str(tmp_path / "a.po")]
+
+        source.write_text("bad")
+        parser.run(argv)
+        assert parser.has_errors
+
+        source.write_text("good")
+        parser.run(argv)
+        assert not parser.has_errors
 
     @pytest.mark.parametrize(
         ("tool", "args"),

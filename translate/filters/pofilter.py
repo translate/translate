@@ -154,6 +154,7 @@ class FilterOptionParser(optrecurse.RecursiveOptionParser):
         Parses the arguments, and runs recursiveprocess with the resulting
         options.
         """
+        self.has_errors = False
         (options, _args) = self.parse_args()
 
         if options.filterclass is None:

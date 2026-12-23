@@ -249,7 +249,7 @@ class RecursiveOptionParser(optparse.OptionParser):
         Passing *exc_info* means a file could not be processed, which is
         recorded in ``has_errors``.
         """
-        if exc_info:
+        if exc_info and exc_info[0] is not None:
             self.has_errors = True
         if options:
             if options.errorlevel == "traceback":
@@ -609,6 +609,7 @@ class RecursiveOptionParser(optparse.OptionParser):
         Parses the arguments, and runs recursiveprocess with the resulting
         options...
         """
+        self.has_errors = False
         (options, _args) = self.parse_args()
         self.recursiveprocess(options)
         self.exit_on_errors()
