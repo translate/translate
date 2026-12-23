@@ -6,6 +6,52 @@ from tests.translate.filters.checks.helpers import fails, passes
 from translate.filters import checks
 
 
+def test_xmltags_spaced_and_printf_tags() -> None:
+    """
+    Tags with whitespace after '<' or a printf name are still tags.
+
+    tagname_re accepts < b> and <%s>, and the original tag expression
+    matched them: dropping such a tag is reported, not invisible.
+    """
+    stdchecker = checks.StandardChecker()
+    assert fails(stdchecker.xmltags, "Click < b>here< /b>", "Click here")
+    assert fails(stdchecker.xmltags, "Use <%s> here", "Use here")
+    assert passes(stdchecker.xmltags, "Click < b>here< /b>", "Click < b>here< /b>")
+    assert passes(stdchecker.xmltags, "Use <%s> here", "Use <%s> here")
+
+
+def test_xmltags_empty_span_is_not_a_tag() -> None:
+    """
+    An empty <> is plain text, not a tag.
+
+    The original tag expression required at least one character
+    between '<' and '>', so an empty span is text: dropping it is
+    not reported, and the text around it is still checked.
+    """
+    stdchecker = checks.StandardChecker()
+    assert passes(stdchecker.xmltags, "a <> b", "a b")
+    assert passes(stdchecker.xmltags, "a b", "a <> b")
+    assert passes(stdchecker.xmltags, "a <> b", "a <> b")
+
+
+def test_xmltags_unclosed_attribute_quote() -> None:
+    """
+    A tag whose attribute quote is never closed is still a tag.
+
+    It is matched up to the first '>' (see tags.py), so dropping it
+    or adding it is reported instead of the tag becoming invisible.
+    """
+    stdchecker = checks.StandardChecker()
+    assert fails(stdchecker.xmltags, '<span title="a> some text', "some text")
+    assert fails(stdchecker.xmltags, "some text", '<span title="a> some text')
+    assert fails(stdchecker.xmltags, "<span title='a> some text", "some text")
+    assert passes(
+        stdchecker.xmltags,
+        '<span title="a> some text',
+        '<span title="a> some text',
+    )
+
+
 def test_xmltags() -> None:
     """Tests xml tags."""
     stdchecker = checks.StandardChecker()
@@ -300,3 +346,47 @@ def test_xmltags_checks_attributes_after_ignored_attribute() -> None:
         '<img width="400" src="a.jpg">',
         '<img width="500" src="b.jpg">',
     )
+
+
+def test_xmltags_numeric_placeholder_tags() -> None:
+    """
+    Placeholder tags can start with a digit (<1>, </1>).
+
+    Dropping the opening tag or changing its number is reported,
+    just like for named tags.
+    """
+    stdchecker = checks.StandardChecker()
+    assert passes(stdchecker.xmltags, "Click <1>here</1>", "Click <1>here</1>")
+    assert fails(stdchecker.xmltags, "Click <1>here</1>", "Click <2>here</1>")
+    assert fails(stdchecker.xmltags, "Click <1>here</1>", "Click here</1>")
+
+
+def test_filterxml_many_values_then_unclosed_quote() -> None:
+    """
+    A span with many attribute values followed by an unclosed quote
+    is stripped in a single pass.
+
+    The tag match fails at the unclosed quote and falls back to the
+    first '>'; the earlier values must not be retried in combination
+    (that took unbounded time on the overlapping expression).
+    """
+    stdchecker = checks.StandardChecker()
+    source = "<a" + ' = "v"' * 50 + ' = "unclosed>Click here'
+    assert stdchecker.filterxml(source) == "Click here"
+
+
+def test_xmltags_non_name_spans() -> None:
+    """
+    Spans that do not start with a name character are still tags.
+
+    The original tag expression matched every span from '<' to the
+    next '>': <"hi">, <="b">, <=> and < > are markup to it, so
+    dropping one is reported, not invisible.
+    """
+    stdchecker = checks.StandardChecker()
+    assert fails(stdchecker.xmltags, 'a <"hi"> b', "a b")
+    assert fails(stdchecker.xmltags, 'a <="b"> c', "a c")
+    assert fails(stdchecker.xmltags, "a <=> b", "a b")
+    assert fails(stdchecker.xmltags, "a < > b", "a b")
+    assert fails(stdchecker.xmltags, "a <'hi'> b", "a b")
+    assert passes(stdchecker.xmltags, 'a <"hi"> b', 'a <"hi"> b')

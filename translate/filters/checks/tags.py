@@ -33,8 +33,91 @@ property_re = re.compile(
     rf"""\s({_name}+)\s*=\s*((\\?".*?\\?")|(\\?'.*?\\?'))""", re.DOTALL
 )
 
-# The whole tag
-tag_re = re.compile(r"<[^>]+>")
+# The whole tag. Quoted attribute values may contain '>', so a tag
+# cannot be matched by stopping at the first '>': <span title="a > b">
+# must match as one tag, or the leftover quote would be mistaken for a
+# quotation mark by checks that strip markup first (see filterxml).
+#
+# A tag starts with a name (or '/' for a closing tag), and a '<' never
+# occurs inside it: quoted values therefore stop at a '<' as well, so
+# that a quote left open by malformed markup cannot pair up with a
+# quote in the text that follows and swallow the text in between.
+# Declarations, CDATA sections and processing instructions hold no
+# attributes, so they keep ending at the first '>'. Comments end at
+# their own delimiter instead: their content is not attribute text
+# either, but it may contain '>' and quotes, and stopping at the
+# first '>' would leave the rest of the comment behind as if it were
+# text. The comment alternative cannot contain '--', so it always
+# ends at the first closing delimiter.
+#
+# A quote only opens an attribute value when it follows '=' (with
+# optional whitespace): a quote anywhere else in the span is text that
+# merely looks like markup (e.g. a<b and "x > y"), and treating it as a
+# value delimiter would hide it from the checks. Without a quoted
+# value, the quote-aware match fails and the last alternative matches
+# the tag up to the first '>' instead, like the original expression
+# did: malformed markup then stays visible to the checks instead of
+# leaking into the text.
+#
+# A value that crosses '>' is admitted in two shapes only, and
+# each is a subset of the single loop a greedy reading would span.
+# In the first, values that do not cross lead — told apart from the
+# crossing one by the '>' itself, so the scan stays deterministic —
+# and the crossing value is the tag's last attribute: prose that
+# merely looks like markup, such as a<b and x="1 > 2" and c>d, has
+# text after its quoted string, so it cannot finish there and falls
+# through. In the second, every attribute is an assignment, so a
+# bare prose token ends the match just the same; this is the shape
+# that admits a crossing value followed by further attributes, as
+# in <span title="a > b" class="c">. A boolean attribute after a
+# crossing value matches neither shape and falls through too.
+#
+# Within an alternative the tokens are told apart by the first
+# non-space character, and whitespace rides at the head of each
+# token (and once more after the group), so a run of whitespace has
+# a single possible owner and the engine never retries segments in
+# combination: '=' either leads a quoted value or, when no quoted
+# value follows (the lookahead), stands alone. When a quote follows
+# '=' but the value is never closed, no alternative matches at the
+# '=' and the span fails there at once. The crossing value's first
+# class stops at the first '>' for good: letting it hold '>' as
+# well would let the split between the two classes slide over a
+# run of '>' characters, retrying every split in turn, which is
+# quadratic in the run's length.
+#
+# A tag name starts with the characters tagname_re reads as a name
+# (the _name class above, which also covers digits in placeholder
+# tags like <1> and printf placeholders like <%s>), or with '/' for
+# a closing tag, and whitespace may follow the '<' (< b>): tagname_re
+# accepts all of these, and the original expression matched them,
+# so a span it reads as a tag must not be invisible here — xmltags
+# could not see the tag dropped, and filterxml could not strip it.
+# The quote-aware alternative nevertheless asks for the name right
+# after the '<', with no whitespace between: a '<' followed by a
+# space does not open a tag, it opens prose — a comparison like
+# a < b and x="1 > 2" and c > d lives there, and letting the
+# quote-aware alternative read its quoted string as an attribute
+# value would swallow the comparison whole, hiding a quotation
+# mark the checks are meant to see. Spans with the space fall to
+# the original alternative below, which stops at the first '>' —
+# the reading the base gave them — and placeholder spans like
+# < b> still match there, so they stay visible and strippable.
+#
+# The last alternative is the original expression itself: the
+# original matched every non-empty span from '<' to the next '>' —
+# <"hi">, <="b">, <=> and < > included — and a span it read as
+# markup must not turn invisible just because it does not start
+# with a name character. It only fires where the quote-aware
+# alternatives do not match, so it cannot reopen the backtracking
+# they removed: like them, it is linear in the span it scans.
+_name_start = rf"(?:{_name}|/)"
+tag_re = re.compile(
+    rf"""<{_name_start}(?:\s*(?:[^>"'<=\s]|=\s*"[^"<>]*"|=\s*'[^'<>]*'|=(?!\s*["'])))*\s*=\s*(?:"[^"<>]*>[^"<]*"|'[^'<>]*>[^'<]*')\s*/?>"""
+    rf"""|<(?:{_name}|/){_name}*(?:\s+{_name}+\s*=\s*(?:"[^"<]*"|'[^'<]*'|[^\s>"'<]+))*\s*/?>"""
+    rf"""|<!--(?:[^-]|-(?!-))*-->"""
+    rf"""|<[!?][^>]*>"""
+    rf"""|<[^>]+>"""
+)
 
 TagProperty = tuple[str | None, str | None, str | None]
 _Tag = tuple[TagProperty, ...]
