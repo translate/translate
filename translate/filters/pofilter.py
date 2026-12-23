@@ -154,6 +154,7 @@ class FilterOptionParser(optrecurse.RecursiveOptionParser):
         Parses the arguments, and runs recursiveprocess with the resulting
         options.
         """
+        self.has_errors = False
         (options, _args) = self.parse_args()
 
         if options.filterclass is None:
@@ -171,6 +172,7 @@ class FilterOptionParser(optrecurse.RecursiveOptionParser):
             print(options.checkfilter.getfilterdocs())  # ruff:ignore[print]
         else:
             self.recursiveprocess(options)
+            self.exit_on_errors()
 
     def build_checkerconfig(self, options):
         """

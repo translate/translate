@@ -1,4 +1,7 @@
+import sys
 from io import BytesIO
+
+import pytest
 
 from translate.convert import po2prop
 from translate.storage import po
@@ -645,3 +648,15 @@ msgstr "Ahoj"
         assert self.read_testfile("output.strings").decode() == (
             '"greeting" = "Ahoj";\n'
         )
+
+    def test_missing_template_exit_status(self, tmp_path, monkeypatch) -> None:
+        """Without a template nothing can be converted, so exit with status 1."""
+        source = tmp_path / "test.po"
+        source.write_text('#: key\nmsgid "a"\nmsgstr "b"\n')
+        argv = ["po2prop", "-i", str(source), "-o", str(tmp_path / "test.properties")]
+        monkeypatch.setattr(sys, "argv", argv)
+
+        with pytest.raises(SystemExit) as excinfo:
+            po2prop.main()
+
+        assert excinfo.value.code == 1

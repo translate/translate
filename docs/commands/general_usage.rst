@@ -31,6 +31,11 @@ option and send the traceback to the developers. ::
 
   moz2po <other-options> --errorlevel=traceback
 
+When a converter, or a tool such as ``pofilter`` or ``pogrep``, cannot process
+a file, it carries on with the remaining files and then exits with status 1.
+Warnings, such as a file skipped because it has no template, do not change the
+exit status. :opt:`--errorlevel` only controls how much is shown.
+
 .. _general_usage#templates:
 
 Templates
