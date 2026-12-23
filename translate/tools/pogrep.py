@@ -473,6 +473,7 @@ class GrepOptionParser(optrecurse.RecursiveOptionParser):
             locale.getpreferredencoding(),
         )
         self.recursiveprocess(options)
+        self.exit_on_errors()
 
 
 def rungrep(inputfile, outputfile, templatefile, checkfilter) -> bool:

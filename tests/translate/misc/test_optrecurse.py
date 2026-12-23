@@ -8,10 +8,21 @@ from types import SimpleNamespace
 
 import pytest
 
+from translate.filters import pofilter
 from translate.misc import optrecurse
+from translate.tools import pogrep, poterminology
+
+BROKEN_PO = 'msgid "a"\nmsgstr "b"\n\nnot a po line\n'
 
 
 def _noop_processor(inputfile, outputfile, templatefile):
+    return True
+
+
+def _write_unless_bad(inputfile, outputfile, templatefile):
+    if inputfile.read() == b"bad":
+        raise ValueError("cannot convert")
+    outputfile.write(b"ok")
     return True
 
 
@@ -1177,3 +1188,61 @@ class TestRecursiveProcess:
         with caplog.at_level(logging.WARNING):
             parser.recursiveprocess(options)
         assert "Error processing" in caplog.text
+
+
+class TestExitStatus:
+    """Exit status of a parser run from the command line."""
+
+    @staticmethod
+    def run_parser(monkeypatch, inputdir, outputdir) -> None:
+        argv = ["txt2po", "--progress=none", str(inputdir), str(outputdir)]
+        monkeypatch.setattr(sys, "argv", argv)
+        optrecurse.RecursiveOptionParser({"txt": ("po", _write_unless_bad)}).run()
+
+    def test_failed_file_exits_1_after_processing_the_rest(
+        self, tmp_path, monkeypatch
+    ) -> None:
+        inputdir = tmp_path / "in"
+        outputdir = tmp_path / "out"
+        inputdir.mkdir()
+        outputdir.mkdir()
+        (inputdir / "a.txt").write_text("good")
+        (inputdir / "b.txt").write_text("bad")
+        (inputdir / "c.txt").write_text("good")
+
+        with pytest.raises(SystemExit) as excinfo:
+            self.run_parser(monkeypatch, inputdir, outputdir)
+
+        assert excinfo.value.code == 1
+        assert (outputdir / "a.po").read_bytes() == b"ok"
+        assert (outputdir / "c.po").read_bytes() == b"ok"
+
+    def test_warning_does_not_change_exit_status(
+        self, tmp_path, monkeypatch, caplog
+    ) -> None:
+        inputdir = tmp_path / "in"
+        inputdir.mkdir()
+        (inputdir / "a.txt").write_text("good")
+
+        self.run_parser(monkeypatch, inputdir, tmp_path / "out")
+
+        assert "Attempting to create" in caplog.text
+
+    @pytest.mark.parametrize(
+        ("tool", "args"),
+        [
+            (pofilter, []),
+            (pogrep, ["searchstring"]),
+            (poterminology, []),
+        ],
+    )
+    def test_tools_with_own_run_exit_1(self, tool, args, tmp_path, monkeypatch) -> None:
+        source = tmp_path / "broken.po"
+        source.write_text(BROKEN_PO)
+        argv = [tool.__name__, *args, str(source), str(tmp_path / "out.po")]
+        monkeypatch.setattr(sys, "argv", argv)
+
+        with pytest.raises(SystemExit) as excinfo:
+            tool.main()
+
+        assert excinfo.value.code == 1

@@ -18,6 +18,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program; if not, see <https://www.gnu.org/licenses/>.
 
+import sys
 from io import BytesIO
 
 import pytest
@@ -275,3 +276,16 @@ class TestJson2POCommand(test_convert.TestConvertCommand, TestJson2PO):
         assert "#. Comment for translator" in output
         assert 'msgid "Extension title"' in output
         assert 'msgstr "Název rozšíření"' in output
+
+    @pytest.mark.parametrize("errorlevel", ["none", "message"])
+    def test_invalid_input_exit_status(self, errorlevel, tmp_path, monkeypatch) -> None:
+        """A file that cannot be converted makes the command exit with status 1."""
+        source = tmp_path / "invalid.json"
+        source.write_text('{"a": "b}')
+        argv = ["json2po", f"--errorlevel={errorlevel}", str(source)]
+        monkeypatch.setattr(sys, "argv", [*argv, str(tmp_path / "out.po")])
+
+        with pytest.raises(SystemExit) as excinfo:
+            json2po.main()
+
+        assert excinfo.value.code == 1

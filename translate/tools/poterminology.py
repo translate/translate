@@ -510,6 +510,7 @@ class TerminologyOptionParser(optrecurse.RecursiveOptionParser):
             stopfile=options.stopfile,
         )
         self.recursiveprocess(options)
+        self.exit_on_errors()
 
     def recursiveprocess(self, options) -> None:
         """Recurse through directories and process files."""

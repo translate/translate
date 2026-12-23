@@ -262,7 +262,13 @@ class ConvertOptionParser(optrecurse.RecursiveOptionParser):
         """
 
     def run(self, argv=None) -> None:
-        """Parses the command line options and runs the conversion."""
+        """
+        Parses the command line options and runs the conversion.
+
+        Without *argv* (command line use), exits with status 1 if any file
+        could not be processed. Callers passing *argv* keep control of the
+        process and can check ``has_errors``.
+        """
         self.set_usage()
         options, _args = self.parse_args(argv)
         self.inputformats = self.filterinputformats(options)
@@ -272,6 +278,8 @@ class ConvertOptionParser(optrecurse.RecursiveOptionParser):
         except Exception as e:
             self.error(str(e))
         self.recursiveprocess(options)
+        if argv is None:
+            self.exit_on_errors()
 
     def processfile(
         self, fileprocessor, options, fullinputpath, fulloutputpath, fulltemplatepath

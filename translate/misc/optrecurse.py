@@ -125,6 +125,7 @@ class RecursiveOptionParser(optparse.OptionParser):
     """A specialized Option Parser for recursing through directories."""
 
     buffer_output = False
+    has_errors = False
 
     def __init__(
         self,
@@ -242,7 +243,14 @@ class RecursiveOptionParser(optparse.OptionParser):
         | tuple[None, None, None]
         | None = None,
     ) -> None:
-        """Print a warning message incorporating 'msg' to stderr."""
+        """
+        Print a warning message incorporating 'msg' to stderr.
+
+        Passing *exc_info* means a file could not be processed, which is
+        recorded in ``has_errors``.
+        """
+        if exc_info:
+            self.has_errors = True
         if options:
             if options.errorlevel == "traceback":
                 assert exc_info is not None
@@ -603,6 +611,12 @@ class RecursiveOptionParser(optparse.OptionParser):
         """
         (options, _args) = self.parse_args()
         self.recursiveprocess(options)
+        self.exit_on_errors()
+
+    def exit_on_errors(self) -> None:
+        """Exit with status 1 if any file could not be processed."""
+        if self.has_errors:
+            sys.exit(1)
 
     def getprocessingpaths(self, options, inputpath):
         templatepath = self.gettemplatename(options, inputpath)
