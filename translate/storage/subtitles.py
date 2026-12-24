@@ -25,6 +25,7 @@ This class makes use of the subtitle functionality of ``aeidon``.
 from __future__ import annotations
 
 import os
+import re
 from io import StringIO
 from tempfile import NamedTemporaryFile
 
@@ -37,6 +38,12 @@ try:
     from aeidon.util import detect_format
 except ImportError as error:
     raise ImportError("\naeidon package required for Subtitle support") from error
+
+
+_SUBRIP_TIMESTAMP = r"-?\d+:\d+:\d+(?:[,.]\d+)?"
+_SUBRIP_TIMING_LINE = re.compile(
+    rf"^\s*{_SUBRIP_TIMESTAMP}\s*-+>\s*{_SUBRIP_TIMESTAMP}"
+)
 
 
 class SubtitleUnit(base.TranslationUnit):
@@ -116,11 +123,33 @@ class SubtitleFile(base.TranslationStore):
         if inputfile is not None:
             self._parsefile(inputfile)
 
+    def _cue_text(self, unit: SubtitleUnit) -> str:
+        text = unit.target or unit.source
+        if self._format not in {
+            formats.SUBRIP,  # ty:ignore[missing-attribute]
+            formats.MICRODVD,  # ty:ignore[missing-attribute]
+            formats.SSA,  # ty:ignore[missing-attribute]
+            formats.ASS,  # ty:ignore[missing-attribute]
+        }:
+            return text
+
+        # aeidon's single-line writers escape LF, and its readers also split at CR.
+        text = str(text).replace("\r\n", "\n").replace("\r", "\n")
+        if self._format != formats.SUBRIP:  # ty:ignore[missing-attribute]
+            return text
+
+        # Blank lines end a SubRip cue. Readers can recognize a timing line
+        # as the start of a new cue even without a preceding blank line.
+        lines = [line for line in text.split("\n") if line.strip()]
+        if any(_SUBRIP_TIMING_LINE.match(line) for line in lines):
+            raise ValueError(f"SubRip cue {unit.getid()} contains a timing line")
+        return "\n".join(lines)
+
     def serialize(self, out) -> None:
         subtitles = []
         for unit in sorted(self.units, key=lambda unit: unit._start):
             subtitle = Subtitle()
-            subtitle.main_text = unit.target or unit.source
+            subtitle.main_text = self._cue_text(unit)
             subtitle.start = unit._start
             subtitle.end = unit._end
             # Restore SSA/ASS metadata only for SSA and ASS formats
@@ -149,6 +178,14 @@ class SubtitleFile(base.TranslationStore):
         output = StringIO()
         self._subtitlefile.write_to_file(subtitles, documents.MAIN, output)  # ty:ignore[missing-attribute, missing-union-attribute]
         out.write(output.getvalue().encode(self._subtitlefile.encoding))  # ty:ignore[missing-union-attribute]
+
+    def savefile(self, storefile) -> None:
+        # Render before opening a destination path so invalid text cannot erase it.
+        content = bytes(self)
+        self._write_savefile(storefile, lambda out: out.write(content))
+
+    def save(self) -> None:
+        self.savefile(self._get_save_filename())
 
     def _set_default_ssa_metadata(self, unit: SubtitleUnit) -> None:
         """Set default SSA metadata for a unit (helper for SSA/ASS subclasses)."""

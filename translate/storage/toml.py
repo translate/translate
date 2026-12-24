@@ -287,6 +287,9 @@ class GoI18nTOMLUnit(base.NamedPluralUnit, TOMLUnit):
     pluralized strings used in Go applications and Hugo static sites.
     """
 
+    _minimum_named_forms = 2
+    rich_source = base.TranslationUnit.rich_target
+
     def hasplural(self) -> bool:
         """Check if this unit contains plural strings (more than one form)."""
         return isinstance(self.target, multistring) and len(self.target.strings) > 1
@@ -302,8 +305,13 @@ class GoI18nTOMLUnit(base.NamedPluralUnit, TOMLUnit):
         forms = super()._get_plural_forms()
         return forms if forms is not None and len(forms) >= 2 else None
 
-    def _replace_plural_forms(self, forms: dict[str, str]) -> None:
+    def _merge_named_target(self, forms) -> None:
         if len(forms) < 2:
+            forms = {**dict.fromkeys(self.plural_forms or {}, ""), **forms}
+        super()._merge_named_target(forms)
+
+    def _replace_plural_forms(self, forms: dict[str, str]) -> None:
+        if len(forms) < self._minimum_named_forms:
             raise ValueError("Go-i18n plural tables require at least two categories")
         super()._replace_plural_forms(forms)
 

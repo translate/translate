@@ -74,6 +74,21 @@ Conformance
      :wp:`Version control systems <Version_control_system>`
      (such as :wp:`Git`).
 
+Parsing limits
+==============
+
+Wrap the parse or store construction in
+``translate.storage.base.limit_parsed_units(N)`` to limit unit extraction.
+The limit counts direct children of the root that match the configured
+value element name, including its namespace.
+
+With a limit active, the parser accepts up to the greater of 1 MiB and 1 KiB
+per remaining unit, counting text input in UTF-8 bytes. It also checks up to
+``max(1024, 32 * N + 1)`` elements, attributes, namespace declarations,
+comments, and processing instructions in total, where ``N`` is the remaining
+unit allowance. Exceeding any limit raises ``translate.storage.base.ParseError``.
+Malformed XML raises the same lxml syntax error in either mode.
+
 .. _flatxml#non-conformance:
 
 Non-Conformance

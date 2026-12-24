@@ -22,68 +22,16 @@ from __future__ import annotations
 
 import os
 import sys
-from typing import TYPE_CHECKING
 
-from translate.convert import convert
+from translate.convert import convert, po2md
 from translate.misc.optrecurse import ProgressBar
 from translate.storage import mdxfile, po
-
-if TYPE_CHECKING:
-    from translate.storage.base import TranslationStore
 
 DEFAULT_MAX_LINE_LENGTH = 80
 
 
-class MDXTranslator:
-    def __init__(
-        self,
-        inputstore: TranslationStore,
-        includefuzzy: bool,
-        outputthreshold: int | None,
-        maxlength: int,
-        extract_code_blocks: bool = True,
-        extract_frontmatter: bool = True,
-        no_placeholders: bool = False,
-    ) -> None:
-        self.inputstore = inputstore
-        self.inputstore.require_index()
-        self.includefuzzy = includefuzzy
-        self.outputthreshold = outputthreshold
-        self.maxlength = maxlength
-        self.extract_code_blocks = extract_code_blocks
-        self.extract_frontmatter = extract_frontmatter
-        self.no_placeholders = no_placeholders
-
-    def translate(self, templatefile, outputfile) -> int:
-        if not convert.should_output_store(self.inputstore, self.outputthreshold):
-            return False
-        outputstore = mdxfile.MDXFile(
-            inputfile=templatefile,
-            callback=self._lookup,
-            lookup_callback=self._lookup_translation,
-            max_line_length=self.maxlength if self.maxlength > 0 else None,
-            extract_code_blocks=self.extract_code_blocks,
-            extract_frontmatter=self.extract_frontmatter,
-            no_placeholders=self.no_placeholders,
-        )
-        outputfile.write(outputstore.filesrc.encode("utf-8"))
-        return 1
-
-    def _lookup(self, string: str) -> str:
-        translation = self._lookup_translation(string)
-        return string if translation is None else translation
-
-    def _lookup_translation(self, string: str) -> str | None:
-        """Return a usable translation, distinguishing misses from identity targets."""
-        unit = self.inputstore.sourceindex.get(string, None)
-        if unit is None:
-            return None
-        unit = unit[0]
-        if unit.istranslated():
-            return unit.target
-        if self.includefuzzy and unit.isfuzzy():
-            return unit.target
-        return None
+class MDXTranslator(po2md.MarkdownTranslator):
+    parser_class = mdxfile.MDXFile
 
 
 class PO2MDXOptionParser(convert.ConvertOptionParser):

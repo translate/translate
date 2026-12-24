@@ -93,3 +93,20 @@ class TestPO2SubCommand(test_convert.TestConvertCommand, TestPO2Sub):
         "--fuzzy",
         "--nofuzzy",
     ]
+
+    def test_subrip_rejected_conversion_preserves_output(self, caplog) -> None:
+        self.create_testfile(
+            "input.po",
+            "#: 00:00:01.000-->00:00:02.000\n"
+            'msgid "Source"\n'
+            'msgstr "00:00:03,000 --> 00:00:04,000"\n',
+        )
+        self.create_testfile(
+            "template.srt", "1\n00:00:01,000 --> 00:00:02,000\nSource\n\n"
+        )
+        self.create_testfile("output.srt", "Existing output")
+
+        self.run_command(input="input.po", template="template.srt", output="output.srt")
+
+        assert self.read_testfile("output.srt") == b"Existing output"
+        assert "contains a timing line" in caplog.text

@@ -66,6 +66,88 @@ class TestCSV(test_base.TestTranslationStore):
         assert store.units[0].source == "test"
         assert store.units[0].target == "zkouška sirén"
 
+    @pytest.mark.parametrize("form", ["name", "class", "instance", "registered"])
+    @pytest.mark.parametrize("with_header", [True, False])
+    def test_explicit_dialect_roundtrip(self, form, with_header) -> None:
+        class Semicolon(csv.excel):
+            delimiter = ";"
+            quotechar = "'"
+            quoting = csv.QUOTE_ALL
+
+        name = "test-semicolon"
+        csv.register_dialect(name, Semicolon)
+        try:
+            dialect = {
+                "name": name,
+                "class": Semicolon,
+                "instance": Semicolon(),
+                "registered": csv.get_dialect(name),
+            }[form]
+            head = b"source;target\r\n" if with_header else b""
+            data = head + b"colour;barva\r\nsize;velikost\r\n"
+            store = self.parse_store(
+                data,
+                dialect=dialect,
+                fieldnames=["source", "target"],
+                has_header=with_header,
+            )
+            target = "Café; menu\nChef's choice"
+            store.units[0].target = target
+            rendered = bytes(store)
+            expected_header = b"'source';'target'\r\n" if with_header else b""
+            assert rendered.startswith(expected_header + b"'colour';")
+            reread = self.StoreClass(
+                dialect=dialect,
+                fieldnames=["source", "target"],
+                has_header=with_header,
+            )
+            reread.parse(rendered)
+            assert [(unit.source, unit.target) for unit in reread.units] == [
+                ("colour", target),
+                ("size", "velikost"),
+            ]
+        finally:
+            csv.unregister_dialect(name)
+
+    def test_explicit_unknown_dialect_raises(self) -> None:
+        data = b"source,target\ncolour,barva\n"
+        store = self.parse_store(data, dialect="excel")
+        original = bytes(store)
+        with pytest.raises(csv.Error, match="unknown dialect"):
+            store.parse(data, dialect="missing-dialect")
+        assert bytes(store) == original
+
+    def test_explicit_dialect_roundtrips_cr_records(self) -> None:
+        class CarriageReturn(csv.excel):
+            lineterminator = "\r"
+            quoting = csv.QUOTE_ALL
+
+        data = b'"source","target"\r"Label","First\rSecond"\r'
+        store = self.parse_store(data, dialect=CarriageReturn, has_header=True)
+        assert store.units[0].target == "First\rSecond"
+        assert bytes(store) == data
+
+    def test_explicit_headerless_layout_keeps_first_record(self) -> None:
+        data = b"source,target\r\nsize,velikost\r\n"
+        store = self.parse_store(
+            data, fieldnames=["source", "target"], dialect="excel", has_header=False
+        )
+        assert [(unit.source, unit.target) for unit in store.units] == [
+            ("source", "target"),
+            ("size", "velikost"),
+        ]
+        assert bytes(store) == data
+
+    def test_explicit_header_keeps_data_that_matches_its_labels(self) -> None:
+        data = b"source,target\r\nsource,target\r\nsize,velikost\r\n"
+        store = self.StoreClass(dialect="excel")
+        store.parse(data, has_header=True)
+        assert [(unit.source, unit.target) for unit in store.units] == [
+            ("source", "target"),
+            ("size", "velikost"),
+        ]
+        assert bytes(store) == data
+
     def test_utf_8_sig(self) -> None:
         content = '"location";"source";"target"\r\n"foo.c:1";"test";"zkouška sirén"\r\n'.encode(
             "utf-8-sig"

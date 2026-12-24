@@ -27,9 +27,11 @@ from __future__ import annotations
 
 import os
 import sys
+from functools import partial
 from typing import TYPE_CHECKING
 
 from translate.convert import convert
+from translate.convert._po_lookup import POTranslationLookup
 from translate.misc.optrecurse import ProgressBar
 from translate.storage import markdown, po
 
@@ -40,6 +42,8 @@ DEFAULT_MAX_LINE_LENGTH = 80
 
 
 class MarkdownTranslator:
+    parser_class = markdown.MarkdownFile
+
     def __init__(
         self,
         inputstore: TranslationStore,
@@ -59,17 +63,35 @@ class MarkdownTranslator:
         self.extract_frontmatter = extract_frontmatter
         self.no_placeholders = no_placeholders
 
-    def translate(self, templatefile, outputfile) -> int:
+    def translate(
+        self,
+        templatefile,
+        outputfile,
+        *,
+        frontmatter_translate_values: bool = False,
+        location_filename: str | None = None,
+    ) -> int:
+        """Render the template using the same filename and options as extraction."""
         if not convert.should_output_store(self.inputstore, self.outputthreshold):
             return False
 
-        outputstore = markdown.MarkdownFile(
+        filename = (
+            getattr(templatefile, "name", None)
+            if location_filename is None
+            else location_filename
+        )
+        outputstore = self.parser_class(
             inputfile=templatefile,
-            callback=self._lookup,
-            lookup_callback=self._lookup_translation,
+            location_filename=filename,
+            location_lookup_callback=partial(
+                POTranslationLookup(self.inputstore, self.includefuzzy),
+                filename=filename,
+                preserve_context=True,
+            ),
             max_line_length=self.maxlength if self.maxlength > 0 else None,
             extract_code_blocks=self.extract_code_blocks,
             extract_frontmatter=self.extract_frontmatter,
+            frontmatter_translate_values=frontmatter_translate_values,
             no_placeholders=self.no_placeholders,
         )
         outputfile.write(outputstore.filesrc.encode("utf-8"))

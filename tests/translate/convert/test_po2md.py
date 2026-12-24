@@ -42,7 +42,6 @@ class TestPO2MD(test_convert.TestConvertCommand):
         self.run_command("podir", "testout", template="mddir")
         self.then_directory_of_translated_markdown_files_is_written()
 
-    @pytest.mark.xfail(reason="https://github.com/miyuchina/mistletoe/issues/244")
     def test_markdown_table(self) -> None:
         self.given_markdown_file(r"""
 | Left column | Right column                   |
@@ -60,6 +59,18 @@ class TestPO2MD(test_convert.TestConvertCommand):
         self.then_translated_markdown_file_is_written(
             "right translated \\| between pixes"  # codespell:ignore
         )
+
+    def test_legacy_html_break_key(self) -> None:
+        self.given_markdown_file("Hello <em>world</em>\nagain.\n")
+        self.given_translation_file(
+            lines=[
+                "#: file.md:1",
+                r'msgid "Hello {1}world{2}\nagain."',
+                'msgstr "Welcome {1}world{2} back."',
+            ]
+        )
+        self.run_command("translation.po", "out.md", template="file.md")
+        assert self.read_testfile("out.md") == b"Welcome <em>world</em> back.\n"
 
     def given_markdown_file(self, content: str | None = None) -> None:
         self.create_testfile(

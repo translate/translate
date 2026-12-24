@@ -397,6 +397,17 @@ class TestAndroidResourceUnit(test_monolingual.TestMonolingualUnit):
         xml = '<string name="teststring">    test</string>\n'
         self.__check_parse(string, xml)
 
+    def test_parse_non_breaking_spaces(self) -> None:
+        # Android collapses and trims only ASCII whitespace
+        string = "\u00a0a\u00a0\u00a0b\u202f:\u00a0"
+        xml = f'<string name="teststring">{string}</string>\n'
+        self.__check_parse(string, xml)
+
+    def test_parse_html_non_breaking_spaces(self) -> None:
+        string = "\u00a0<b>a</b>\u00a0"
+        xml = f'<string name="teststring">{string}</string>\n'
+        self.__check_parse(string, xml)
+
     def test_parse_trailing_newline(self) -> None:
         string = "test"
         xml = '<string name="teststring">test\n</string>\n'
@@ -533,6 +544,14 @@ class TestAndroidResourceUnit(test_monolingual.TestMonolingualUnit):
     def test_parse_unicode(self) -> None:
         self.__check_parse("test", r'<string name="test">\utest</string>')
         self.__check_parse("\u0230", r'<string name="test">\u0230</string>')
+
+    def test_parse_escaped_backslash_before_u(self) -> None:
+        self.__check_parse(r"\u0230", r'<string name="test">\\u0230</string>')
+        self.__check_parse("\\\u0230", r'<string name="test">\\\u0230</string>')
+        self.__check_parse(
+            "<b>\\u0230</b>",
+            r'<string name="test"><![CDATA[<b>\\u0230</b>]]></string>',
+        )
 
     def test_single_unescaped(self) -> None:
         string = "a b c d"
@@ -833,6 +852,20 @@ class TestAndroidResourceFile(test_monolingual.TestMonolingualStore):
         assert unit.plural_forms["many"] == ""
         unit.plural_forms = {}
         assert unit.plural_forms == {}
+
+    def test_incompatible_donor_leaves_group_untouched(self) -> None:
+        store = self.StoreClass.parsestring(
+            b'<resources><plurals name="x"><item quantity="one">original</item></plurals></resources>'
+        )
+        donor = self.StoreClass.parsestring(
+            b'<resources><plurals name="x"><item quantity="custom">custom</item></plurals></resources>'
+        )
+        before = bytes(store)
+        with pytest.raises(
+            ValueError, match="No compatible plural identifiers: custom"
+        ):
+            store.units[0].merge(donor.units[0], overwrite=True)
+        assert bytes(store) == before
 
     def test_fractional_status(self) -> None:
         store = self.StoreClass()

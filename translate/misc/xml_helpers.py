@@ -21,7 +21,7 @@
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING, BinaryIO, TextIO
+from typing import TYPE_CHECKING, BinaryIO, Literal, TextIO
 from xml.parsers.expat import XML_PARAM_ENTITY_PARSING_NEVER, ParserCreate
 
 from lxml import etree
@@ -56,6 +56,19 @@ def get_safe_xml_parser(
         collect_ids=collect_ids,
         encoding=encoding,
         strip_cdata=strip_cdata,
+        resolve_entities=False,
+        no_network=True,
+    )
+
+
+def get_safe_xml_pull_parser(
+    events: tuple[Literal["start", "end", "start-ns", "end-ns", "comment", "pi"], ...],
+) -> etree.XMLPullParser:
+    """Return a pull parser suitable for untrusted input."""
+    return etree.XMLPullParser(
+        events=events,
+        collect_ids=False,
+        strip_cdata=False,
         resolve_entities=False,
         no_network=True,
     )
@@ -131,6 +144,7 @@ class XMLTextParser:
 
     EMIT_DEPTH = 1
     FOREIGN_DTD = True
+    STRIP_CHARS: str | None = None
 
     def __init__(self, text: str) -> None:
         self.text = text.encode("utf-8")
@@ -159,7 +173,7 @@ class XMLTextParser:
     def cleanup_text(self, text: str) -> str:
         """Remove leading whitespace from the first transformed section."""
         if not self.output:
-            return text.lstrip()
+            return text.lstrip(self.STRIP_CHARS)
         return text
 
     def emit(self) -> None:
@@ -217,7 +231,7 @@ class XMLTextParser:
         if self.depth >= self.EMIT_DEPTH:
             self.emit()
         if self.do_cleanup and self.output:
-            self.output[-1] = self.output[-1].rstrip()
+            self.output[-1] = self.output[-1].rstrip(self.STRIP_CHARS)
         return "".join(self.output)
 
 
@@ -361,6 +375,7 @@ def reindent(
     toplevel=True,
     leaves: set[str] | None = None,
     *,
+    inline_tags: set[str] | None = None,
     ignore_preserve: set[str] | None = None,
     trailing_eol: bool = False,
 ) -> None:
@@ -368,7 +383,8 @@ def reindent(
     Adjust indentation to match specification.
 
     Each nested tag is identified by indent string, up to
-    max_level depth, possibly skipping tags listed in skip.
+    max_level depth, possibly skipping tags listed in skip. Preserve mixed
+    content when a child is one of the specified inline tags.
     """
     if ignore_preserve is None:
         ignore_preserve = set()
@@ -389,7 +405,14 @@ def reindent(
         next_level = level + 1
         extra_i = i + indent
     if level < max_level:
-        is_leave = tag_name in leaves
+        is_leave = tag_name in leaves or (
+            inline_tags is not None
+            and len(elem)
+            and any(
+                elem.find(tag if tag.startswith("{") else f"{{*}}{tag}") is not None
+                for tag in inline_tags
+            )
+        )
 
         if (
             (not elem.text or not elem.text.strip())
@@ -411,6 +434,7 @@ def reindent(
                     skip=skip,
                     toplevel=False,
                     leaves=leaves,
+                    inline_tags=inline_tags,
                     ignore_preserve=ignore_preserve,
                     trailing_eol=trailing_eol,
                 )

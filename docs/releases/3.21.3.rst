@@ -1,0 +1,39 @@
+Translate Toolkit 3.21.3
+************************
+
+*Released on 9 December 2026*
+
+This release improves GNU gettext compatibility, fixes Android string and CSV
+handling, and updates plural categories to CLDR 49.
+
+Changes
+========
+
+Formats and Converters
+----------------------
+
+- Preserve non-breaking spaces when reading Android string resources.
+- Read octal and hexadecimal escapes in the Python PO parser as GNU gettext
+  does.
+- Parse input passed directly to the GNU MO and Qt QM constructors. Check MO
+  string offsets and bound the total bytes referenced before decoding.
+- Preserve placeholders and CDATA when converting PO translations back to
+  InDesign IDML or OpenDocument. Keep the template text for untranslated
+  entries and skip empty source fragments during extraction.
+- Honor explicit CSV dialect and header settings when reading and writing
+  catalogs, including dialects with carriage-return record separators.
+- Limit HTML nesting and the cumulative size of translation metadata during
+  extraction and rendering. Preserve explicitly empty translation comments.
+
+Other
+-----
+
+- Update plural categories for Galician, Tajik, and Vietnamese to CLDR 49.
+- Update dependencies and development and CI tools.
+
+Contributors
+============
+
+This release was made possible by the following contributors:
+
+Michal Čihař, zzoraemon043, Dylan Pulver

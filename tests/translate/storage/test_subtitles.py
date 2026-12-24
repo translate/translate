@@ -1,8 +1,108 @@
 from io import BytesIO
 
+import pytest
+
 from translate.storage import subtitles
 
 from . import test_monolingual
+
+
+@pytest.mark.parametrize(
+    ("store_class", "start", "end"),
+    [
+        (subtitles.SubRipFile, "00:00:01.000", "00:00:02.000"),
+        (subtitles.MicroDVDFile, 25, 50),
+        (subtitles.AdvSubStationAlphaFile, "00:00:01.000", "00:00:02.000"),
+        (subtitles.SubStationAlphaFile, "00:00:01.000", "00:00:02.000"),
+    ],
+)
+def test_cue_line_endings(store_class, start, end) -> None:
+    store = store_class()
+    translated = store.addsourceunit("Original text")
+    translated.settime(start, end, 1)
+    translated.target = "First\rSecond\r\nThird\nFourth"
+    fallback = store.addsourceunit("Source\rFallback")
+    fallback.settime(start, end, 1)
+    fallback.target = ""
+    if store_class in {subtitles.AdvSubStationAlphaFile, subtitles.SubStationAlphaFile}:
+        translated.set_ssa_metadata(style="CustomStyle", name="Speaker", margin_l=12)
+
+    content = bytes(store)
+    assert b"\r" not in content
+    if store_class is subtitles.SubRipFile:
+        assert b"First\nSecond\nThird\nFourth" in content
+    reloaded = subtitles.SubtitleFile(BytesIO(content))
+
+    assert [unit.getid() for unit in reloaded.units] == [
+        translated.getid(),
+        fallback.getid(),
+    ]
+    assert [unit.source for unit in reloaded.units] == [
+        "First\nSecond\nThird\nFourth",
+        "Source\nFallback",
+    ]
+    assert translated.target == "First\rSecond\r\nThird\nFourth"
+    assert fallback.source == "Source\rFallback"
+    if store_class in {subtitles.AdvSubStationAlphaFile, subtitles.SubStationAlphaFile}:
+        assert reloaded.units[0]._ssa_style == "CustomStyle"
+        assert reloaded.units[0]._ssa_name == "Speaker"
+        assert reloaded.units[0]._ssa_margin_l == 12
+
+
+def test_subrip_removes_blank_lines() -> None:
+    store = subtitles.SubRipFile()
+    first = store.addsourceunit("First\r\n \t\r\n12:30:45 -> Later\n\nThird")
+    first.settime("00:00:01.000", "00:00:02.000", 1)
+    second = store.addsourceunit("Next cue")
+    second.settime("00:00:03.000", "00:00:04.000", 1)
+
+    reloaded = subtitles.SubRipFile(BytesIO(bytes(store)))
+
+    assert [unit.getid() for unit in reloaded.units] == [first.getid(), second.getid()]
+    assert [unit.source for unit in reloaded.units] == [
+        "First\n12:30:45 -> Later\nThird",
+        "Next cue",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("separator", "timing"),
+    [
+        ("\n", "00:00:03,000 --> 00:00:04,000"),
+        ("\r\n \r\n", "  0:0:3.0-->0:0:4.0"),
+    ],
+)
+def test_subrip_rejects_timing_lines(separator, timing) -> None:
+    store = subtitles.SubRipFile()
+    unit = store.addsourceunit(f"Cue text{separator}{timing}")
+    unit.settime("00:00:01.000", "00:00:02.000", 1)
+    unit.target = ""
+    output = BytesIO()
+
+    with pytest.raises(ValueError, match=r"SubRip cue .* contains a timing line"):
+        store.serialize(output)
+
+    assert output.getvalue() == b""
+
+
+def test_subrip_rejected_save_preserves_destination(tmp_path) -> None:
+    path = tmp_path / "sample.srt"
+    original = b"1\n00:00:01,000 --> 00:00:02,000\nOriginal\n\n"
+    path.write_bytes(original)
+    store = subtitles.SubtitleFile(path)
+    store.units[0].target = "00:00:03,000 --> 00:00:04,000"
+
+    with pytest.raises(ValueError, match="contains a timing line"):
+        store.save()
+    assert path.read_bytes() == original
+
+    with pytest.raises(ValueError, match="contains a timing line"):
+        store.savefile(path)
+    assert path.read_bytes() == original
+
+    store.units[0].target = "Corrected"
+    store.save()
+    assert b"Corrected" in path.read_bytes()
 
 
 class TestSubRipFile(test_monolingual.TestMonolingualStore):

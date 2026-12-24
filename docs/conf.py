@@ -23,7 +23,7 @@ project = "Translate Toolkit"
 copyright = "Translate Toolkit authors"
 
 # The short X.Y version.
-version = "3.20.6"
+version = "3.21.4"
 
 # The full version, including alpha/beta/rc tags
 release = version
@@ -75,7 +75,7 @@ autodoc_mock_imports = [
     "gtk",
     "iniparse",
     "vobject",
-    "mistletoe",
+    "markdown_it",
     "lxml",
     "phply",
     "ruamel",

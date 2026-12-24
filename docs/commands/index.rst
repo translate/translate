@@ -19,6 +19,7 @@ Converters
    fluent2po
    html2po
    ical2po
+   idml2po
    ini2po
    json2po
    md2po
@@ -78,6 +79,8 @@ understanding that will make the converters much easier to use and understand.
   Anki, etc.
 * :doc:`html2po <html2po>` -- HTML converter
 * :doc:`ical2po <ical2po>` -- iCalendar file converter
+* :doc:`idml2po <idml2po>` -- Convert Adobe InDesign (IDML) documents to PO and
+  vice-versa.
 * :doc:`ini2po <ini2po>` -- Windows INI file converter
 * :doc:`json2po <json2po>` -- JSON file converter
 * :doc:`md2po <md2po>` -- Markdown file converter

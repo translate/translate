@@ -34,9 +34,12 @@ White space within translation units is normalized.
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from translate.storage import base
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 class AsciiDocUnit(base.TranslationUnit):
@@ -73,7 +76,13 @@ class AsciiDocHeaderUnit(AsciiDocUnit):
 class AsciiDocFile(base.TranslationStore):
     UnitClass = AsciiDocUnit
 
-    def __init__(self, inputfile=None, callback=None) -> None:
+    def __init__(
+        self,
+        inputfile=None,
+        callback=None,
+        *,
+        location_lookup_callback: Callable[[str, str], str | None] | None = None,
+    ) -> None:
         """
         Construct a new object instance.
 
@@ -81,10 +90,13 @@ class AsciiDocFile(base.TranslationStore):
         :param callback: a function which takes a chunk of untranslated content as
           input and returns the corresponding translated content. Defaults to
           a no-op.
+        :param location_lookup_callback: optional lookup by source and extraction
+          location, returning None for a miss. Takes precedence over callback.
         """
         base.TranslationStore.__init__(self)
         self.filename: str | None = getattr(inputfile, "name", None)
         self.callback = callback or self._dummy_callback
+        self.location_lookup_callback = location_lookup_callback
         self.filesrc: str = ""
         self._elements: list[
             dict[str, Any]
@@ -670,7 +682,7 @@ class AsciiDocFile(base.TranslationStore):
             }:
                 unit = element.get("unit")
                 if unit:
-                    translated = self.callback(unit.source)
+                    translated = self._translate_unit(unit)
                     result.append(f"{element['prefix']}{translated}{element['suffix']}")
             elif elem_type == "table":
                 # For tables, we need to reconstruct with translated cells
@@ -680,11 +692,17 @@ class AsciiDocFile(base.TranslationStore):
             elif elem_type == "paragraph":
                 unit = element.get("unit")
                 if unit:
-                    translated = self.callback(unit.source)
+                    translated = self._translate_unit(unit)
                     # Try to preserve line structure somewhat
                     result.append(f"{translated}\n")
 
         self.filesrc = "".join(result)
+
+    def _translate_unit(self, unit: AsciiDocUnit) -> str:
+        if self.location_lookup_callback is None:
+            return self.callback(unit.source)
+        target = self.location_lookup_callback(unit.source, unit.getlocations()[0])
+        return unit.source if target is None else target
 
     @staticmethod
     def _dummy_callback(text: str) -> str:

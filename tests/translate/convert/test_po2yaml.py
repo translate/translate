@@ -61,6 +61,75 @@ msgstr ""
 """
         assert expected_output == self._convert_to_string(input_string, template_string)
 
+    def test_keeps_float_and_date_values(self) -> None:
+        input_string = """
+#: site->title
+msgid "My Blog"
+msgstr "Mon blog"
+
+#: 404
+msgid "Not found"
+msgstr "Introuvable"
+"""
+        template_string = """site:
+  title: My Blog
+  version: 2.1
+  updated: 2026-01-15
+config:
+  ratio: 0.5
+404: Not found
+"""
+        expected_output = """site:
+  title: Mon blog
+  version: 2.1
+  updated: 2026-01-15
+config:
+  ratio: 0.5
+'404': Introuvable
+"""
+        assert expected_output == self._convert_to_string(input_string, template_string)
+
+    def test_keeps_float_next_to_translated_numeric_key(self) -> None:
+        input_string = """
+#: 404->title
+msgid "Not found"
+msgstr "Introuvable"
+"""
+        template_string = """404:
+  title: Not found
+  version: 2.1
+"""
+        expected_output = """'404':
+  title: Introuvable
+  version: 2.1
+"""
+        assert expected_output == self._convert_to_string(input_string, template_string)
+
+    def test_does_not_copy_merged_values(self) -> None:
+        input_string = """
+#: base->title
+msgid "Base"
+msgstr "Basis"
+
+#: child->title
+msgid "Child"
+msgstr "Kind"
+"""
+        template_string = """base: &base
+  ratio: 0.5
+  title: Base
+child:
+  <<: *base
+  title: Child
+"""
+        expected_output = """base:
+  ratio: 0.5
+  title: Basis
+child:
+  title: Kind
+"""
+        assert expected_output == self._convert_to_string(input_string, template_string)
+
     def test_simple(self) -> None:
         """Check that a simple single entry PO converts to a YAML unit."""
         input_string = """
@@ -301,6 +370,83 @@ msgstr "Ola mundo!"
         )
         assert "key: Ola mundo!" in output
 
+    def test_empty_included_fuzzy_plural_uses_source(self) -> None:
+        catalog = '\n#: count\n#, fuzzy\nmsgid "item"\nmsgid_plural "items"\nmsgstr[0] ""\nmsgstr[1] ""\n'
+        store, output = self._convert(
+            catalog, "en: {count: {one: item, other: items}}", include_fuzzy=True
+        )
+        assert type(store).parsestring(output.getvalue()).units[0].plural_forms == {
+            "one": "item",
+            "other": "items",
+        }
+
+    def test_partial_plural_keeps_empty_slot_untranslated(self) -> None:
+        catalog = '\n#: count\nmsgid "item"\nmsgid_plural "items"\nmsgstr[0] "translated"\nmsgstr[1] ""\n'
+        store, output = self._convert(catalog, "en: {count: {one: item, other: items}}")
+        parsed = type(store).parsestring(output.getvalue())
+        assert parsed.units[0].plural_forms == {"one": "translated"}
+
+    def test_untranslated_source_in_single_form_locale(self) -> None:
+        catalog = 'msgid ""\nmsgstr "Language: ja\\n"\n\n#: count\nmsgid "item"\nmsgid_plural "items"\nmsgstr[0] ""\n'
+        output = self._convert_to_string(
+            catalog, "en: {count: {one: item, other: items}}"
+        )
+        assert "one: item" in output
+        assert "other: items" in output
+
+    def test_declared_locale_headers(self) -> None:
+        for locale, header, values in [
+            ("en", "plural=(n != 1); nplurals=2;", ["one", "other"]),
+            ("ckb", "nplurals= 2; plural=n != 1;", ["one", "other"]),
+            (
+                "mk",
+                "nplurals=2; plural=n%10==1 && n%100!=11 ? 0 : 1;",
+                ["one", "other"],
+            ),
+            ("is", "nplurals=2; plural=(n%10!=1 || n%100==11);", ["one", "other"]),
+            (
+                "cy",
+                "nplurals=6; plural=n==0?5:n==1?4:n==2?3:n==3?2:n==6?1:0;",
+                ["other", "many", "few", "two", "one", "zero"],
+            ),
+            ("cy", "nplurals=2; plural=n==2;", ["other", "two"]),
+            ("zh", "nplurals=1; plural=0;", ["other"]),
+            ("pt_PT", "nplurals=2; plural=(n != 1);", ["one", "other"]),
+        ]:
+            catalog = f'msgid ""\nmsgstr ""\n"Language: {locale}\\n"\n"Plural-Forms: {header}\\n"\n\n#: count\nmsgid "item"\nmsgid_plural "items"\n'
+            catalog += "".join(
+                f'msgstr[{i}] "{value}"\n' for i, value in enumerate(values)
+            )
+            output = self._convert_to_string(
+                catalog, "en: {count: {one: item, other: items}}"
+            )
+            for value in values:
+                assert f"{value}: {value}" in output
+
+    def test_declared_french_plural_order(self) -> None:
+        catalog = 'msgid ""\nmsgstr ""\n"Language: fr\\n"\n"Plural-Forms: nplurals=3; plural=n<=1 ? 2 : n%1000000==0 ? 0 : 1;\\n"\n\n#: count\nmsgid "item"\nmsgid_plural "items"\nmsgstr[0] "millions"\nmsgstr[1] "rest"\nmsgstr[2] "single"\n'
+        output = self._convert_to_string(
+            catalog, "en: {count: {one: item, other: items}}"
+        )
+        assert "many: millions" in output
+        assert "other: rest" in output
+        assert "one: single" in output
+
+    def test_plural_import_uses_target_locale(self) -> None:
+        catalog = '\n#: count\nmsgid "item"\nmsgid_plural "items"\nmsgstr[0] "single"\nmsgstr[1] "several"\nmsgstr[2] "rest"\n'
+        for header, template_lang in [
+            ("", "cs"),
+            ('msgid ""\nmsgstr "Language: cs\\n"\n', "en"),
+        ]:
+            output = self._convert_to_string(
+                header + catalog,
+                f"{template_lang}: {{count: {{one: item, other: items}}}}",
+            )
+            assert "cs:" in output
+            assert "one: single" in output
+            assert "few: several" in output
+            assert "other: rest" in output
+
     def test_ruby_roundtrip(self) -> None:
         """Check PO converts back to Ruby YAML with language root key."""
         input_string = """
@@ -319,6 +465,78 @@ msgstr "Adéu!"
         output = self._convert_to_string(input_string, template_string)
         assert "greeting: Hola!" in output
         assert "farewell: Adéu!" in output
+
+    def test_keeps_float_and_date_values(self) -> None:
+        input_string = """msgid ""
+msgstr ""
+"Language: fr\\n"
+
+#: greeting
+msgid "Hello!"
+msgstr "Bonjour !"
+"""
+        template_string = """en:
+  version: 2.1
+  greeting: Hello!
+  updated: 2026-01-15
+"""
+        expected_output = """fr:
+  version: 2.1
+  greeting: Bonjour !
+  updated: 2026-01-15
+"""
+        assert expected_output == self._convert_to_string(input_string, template_string)
+
+    def test_keeps_float_next_to_translated_numeric_key(self) -> None:
+        input_string = """msgid ""
+msgstr ""
+"Language: fr\\n"
+
+#: 404->title
+msgid "Not found"
+msgstr "Introuvable"
+"""
+        template_string = """en:
+  404:
+    title: Not found
+    version: 2.1
+"""
+        expected_output = """fr:
+  '404':
+    title: Introuvable
+    version: 2.1
+"""
+        assert expected_output == self._convert_to_string(input_string, template_string)
+
+    def test_does_not_copy_merged_values(self) -> None:
+        input_string = """msgid ""
+msgstr ""
+"Language: fr\\n"
+
+#: base->title
+msgid "Base"
+msgstr "Basis"
+
+#: child->title
+msgid "Child"
+msgstr "Kind"
+"""
+        template_string = """en:
+  base: &base
+    ratio: 0.5
+    title: Base
+  child:
+    <<: *base
+    title: Child
+"""
+        expected_output = """fr:
+  base:
+    ratio: 0.5
+    title: Basis
+  child:
+    title: Kind
+"""
+        assert expected_output == self._convert_to_string(input_string, template_string)
 
     def test_ruby_nested_roundtrip(self) -> None:
         """Check PO converts back to nested Ruby YAML."""

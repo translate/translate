@@ -70,7 +70,11 @@ class AsciiDoc2POOptionParser(convert.ConvertOptionParser, convert.DocpathMerger
         for tu in parser.units:
             if not tu.isheader():
                 storeunit = outputstore.addsourceunit(tu.source)
-                storeunit.addlocations(tu.getlocations())
+                storeunit.addlocations(
+                    convert.relative_source_locations(
+                        tu.getlocations(), parser.filename
+                    )
+                )
 
     def _merge_with_template(self, inputfile, templatefile, outputstore) -> None:
         """Merge translation from inputfile with source from templatefile using docpath matching."""
@@ -80,6 +84,7 @@ class AsciiDoc2POOptionParser(convert.ConvertOptionParser, convert.DocpathMerger
             outputstore,
             asciidoc.AsciiDocFile,
             filter_header=True,
+            relative_locations=True,
         )
 
     def recursiveprocess(self, options):

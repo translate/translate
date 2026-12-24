@@ -68,11 +68,16 @@ class txt2po:
 
     def convert_store(self) -> None:
         """Convert a single source format file to a target format file."""
-        self.extraction_msg = f"extracted from {self.source_store.filename}"
+        filename = self.source_store.filename
+        self.extraction_msg = (
+            f"extracted from {convert.relative_source_filename(filename)}"
+        )
 
         for source_unit in self.source_store.units:
             target_unit = self.target_store.addsourceunit(source_unit.source)
-            target_unit.addlocations(source_unit.getlocations())
+            target_unit.addlocations(
+                convert.relative_source_locations(source_unit.getlocations(), filename)
+            )
 
     def merge_stores(self):
         """Convert two source format files to a target format file."""

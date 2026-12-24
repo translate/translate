@@ -12,6 +12,10 @@ MDX is Markdown with JSX support. JSX components, imports, exports, and
 JavaScript expressions are preserved verbatim; regular Markdown content between
 them is extracted for translation.
 
+Source paths in PO references and generated contexts are relative to the working
+directory. Run ``mdx2po`` and ``po2mdx`` from the same directory when matching
+translations to a template.
+
 .. _mdx2po#usage:
 
 Usage

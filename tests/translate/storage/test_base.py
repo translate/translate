@@ -38,6 +38,19 @@ def test_validate_id_rejects_xml_unsafe_controls() -> None:
     unit.validate_id("name\twith\nwhitespace\r")
 
 
+def test_save_passes_binary_handle_to_override(tmp_path) -> None:
+    class CustomStore(base.TranslationStore):
+        def savefile(self, storefile) -> None:
+            storefile.write(b"saved")
+
+    path = tmp_path / "output"
+    store = CustomStore()
+    store.filename = str(path)
+    store.save()
+
+    assert path.read_bytes() == b"saved"
+
+
 def headerless_len(units):
     """Return count of translatable (non header) units."""
     return len(list(filter(lambda x: not x.isheader(), units)))
@@ -552,3 +565,14 @@ class TestPrepareInputOwnership:
             base.prepare_input(handle, close_handle=True)
 
         assert handle.closed
+
+
+def test_rich_list_append_survives_getter() -> None:
+    unit = base.TranslationUnit(multistring(["source"]))
+    unit.target = multistring(["first"])
+    unit.rich_target.append(rich_parse("second", general.parsers))
+    unit.rich_target = unit.rich_target
+    assert unit.target.strings == ["first", "second"]
+    unit.rich_source.append(rich_parse("plural", general.parsers))
+    unit.rich_source = unit.rich_source
+    assert unit.source.strings == ["source", "plural"]

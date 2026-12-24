@@ -149,7 +149,9 @@ class MD2POOptionParser(convert.ConvertOptionParser, convert.DocpathMerger):
         )
         for tu in parser.units:
             storeunit = outputstore.addsourceunit(tu.source)
-            storeunit.addlocations(tu.getlocations())
+            storeunit.addlocations(
+                convert.relative_source_locations(tu.getlocations(), parser.filename)
+            )
 
     def _merge_with_template(
         self,
@@ -174,6 +176,7 @@ class MD2POOptionParser(convert.ConvertOptionParser, convert.DocpathMerger):
             outputstore,
             store_class,
             filter_header=True,
+            relative_locations=True,
         )
 
     _txt_extensions = {"txt", "text"}

@@ -25,6 +25,7 @@ import logging
 import os
 from contextlib import contextmanager
 from contextvars import ContextVar
+from copy import deepcopy
 from io import BytesIO
 from itertools import starmap
 from types import EllipsisType, MappingProxyType
@@ -53,9 +54,10 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_parsed_unit_limit: ContextVar[list[int] | None] = ContextVar(
+_parsed_unit_limit: ContextVar[int | None] = ContextVar(
     "parsed_unit_limit", default=None
 )
+_PARSE_INPUT_CHUNK_SIZE = 64 * 1024
 
 # Simple BOM based encoding detection
 ENCODING_BOMS = (
@@ -90,18 +92,31 @@ class ParseError(TranslateToolkitError):
 
 @contextmanager
 def limit_parsed_units(max_units: int | None):
-    """Apply an optional unit limit to stores parsed in this context."""
+    """
+    Apply an optional unit limit to stores parsed in this context.
+
+    A copied context inherits the remaining allowance and consumes it independently.
+    """
     if max_units is None:
         yield
         return
     if max_units < 0:
         raise ValueError("unit extraction limit must be nonnegative")
-    remaining = [max_units]
-    token = _parsed_unit_limit.set(remaining)
+    token = _parsed_unit_limit.set(max_units)
     try:
         yield
     finally:
         _parsed_unit_limit.reset(token)
+
+
+def get_parsed_unit_limit() -> int | None:
+    """Return the remaining unit allowance for the current parse context."""
+    return _parsed_unit_limit.get()
+
+
+def get_parse_structure_limit(max_units: int) -> int:
+    """Allow room for metadata and containers alongside each translation unit."""
+    return max(1024, 32 * max_units + 1)
 
 
 class SerializationError(TranslateToolkitError):
@@ -264,7 +279,9 @@ class TranslationUnit:
     _source = None
     _target = None
     _rich_source = None
+    _rich_source_count = 0
     _rich_target = None
+    _rich_target_count = 0
     _state_n = 0
     _line_number: int | None = None
     notes = ""
@@ -379,8 +396,12 @@ class TranslationUnit:
     @property
     def rich_source(self):
         """.. seealso:: :meth:`.rich_to_multistring`, :meth:`multistring_to_rich`."""
-        if self._rich_source is None:
+        if self._rich_source is None or (
+            isinstance(self.source, multistring)
+            and self._rich_source_count != len(self.source.strings)
+        ):
             self._rich_source = self.multistring_to_rich(self.source)
+            self._rich_source_count = len(self._rich_source)
         return self._rich_source
 
     @rich_source.setter
@@ -392,6 +413,7 @@ class TranslationUnit:
         if not isinstance(value[0], StringElem):
             raise TypeError("value[0] must be of type StringElem.")
         self._rich_source = list(value)
+        self._rich_source_count = len(value)
         multi = self.rich_to_multistring(value)
         if self.source != multi:
             self.source = multi
@@ -399,8 +421,12 @@ class TranslationUnit:
     @property
     def rich_target(self):
         """.. seealso:: :meth:`.rich_to_multistring`, :meth:`.multistring_to_rich`."""
-        if self._rich_target is None:
+        if self._rich_target is None or (
+            isinstance(self.target, multistring)
+            and self._rich_target_count != len(self.target.strings)
+        ):
             self._rich_target = self.multistring_to_rich(self.target)
+            self._rich_target_count = len(self._rich_target)
         return self._rich_target
 
     @rich_target.setter
@@ -412,7 +438,11 @@ class TranslationUnit:
         if not isinstance(value[0], StringElem):
             raise TypeError("value[0] must be of type StringElem.")
         self._rich_target = list(value)
-        self.target = self.rich_to_multistring(value)
+        self._rich_target_count = len(value)
+        self._set_target_from_rich(self.rich_to_multistring(value))
+
+    def _set_target_from_rich(self, target: multistring) -> None:
+        self.target = target
 
     def gettargetlen(self) -> int:
         """
@@ -777,8 +807,44 @@ class TranslationUnit:
         self, otherunit, overwrite=False, comments=True, authoritative=False
     ) -> None:
         """Do basic format agnostic merging."""
-        if not self.target or overwrite:
+        if not overwrite and self._has_target_text():
+            return
+        donor_forms = otherunit._plural_forms_for_merge()
+        if donor_forms is not None and (current := self.plural_forms) is not None:
+            # Formats can retain nonstandard identifiers already on the unit.
+            compatible = {
+                tag: value
+                for tag, value in donor_forms.items()
+                if tag in cldr_plural_categories or tag in current
+            }
+            if donor_forms and not compatible:
+                raise ValueError(
+                    f"No compatible plural identifiers: {', '.join(donor_forms)}"
+                )
+            self._merge_named_target(compatible)
+            return
+        target = otherunit.target
+        if isinstance(target, str) and not isinstance(target, multistring):
+            forms = self.plural_forms
+            if forms is not None:
+                tag = next(iter(forms)) if len(forms) == 1 else "other"
+                self._merge_scalar_target(tag, target)
+                return
+        if isinstance(target, multistring) and isinstance(self, NamedPluralUnit):
+            self.target = multistring(target.strings)
+        else:
             self.rich_target = otherunit.rich_target
+
+    def _plural_forms_for_merge(self) -> Mapping[str, str] | None:
+        """Return named donor values when their identities are known."""
+        return self.plural_forms
+
+    def _merge_named_target(self, forms: Mapping[str, str]) -> None:
+        self.plural_forms = forms
+
+    def _merge_scalar_target(self, tag: str, text: str) -> None:
+        """Update the default translation without interpreting a scalar as position zero."""
+        self.update_plural_forms({tag: text})
 
     def unit_iter(self) -> Generator[Self]:
         """Iterator that only returns this unit."""
@@ -863,13 +929,24 @@ class TranslationUnit:
         return plural_strings[: len(plural_tags)]
 
 
+def _base_locale_code(locale: str | None) -> str:
+    if not locale:
+        return "en"
+    # Handle b+ style language codes and standardize
+    return locale.removeprefix("b+").replace("_", "-").replace("+", "-").split("-")[0]
+
+
 class NamedPluralUnit(TranslationUnit):
     """A named target mapping with a legacy positional view."""
 
+    _minimum_named_forms = 1
+    _allows_empty_plural_group = False
     _forms: dict[str, str] | None = None
     _projection: tuple[str, ...] = ()
     # None is a valid store language. Ellipsis marks a projection awaiting its first store.
     _projection_language: str | EllipsisType | None = ...
+
+    _detached_language: str | EllipsisType | None = ...
 
     @staticmethod
     def _merge_positional(
@@ -892,8 +969,17 @@ class NamedPluralUnit(TranslationUnit):
         return forms or dict.fromkeys(tags[: len(strings)], "")
 
     @staticmethod
-    def _positional_tags(store, target: multistring) -> tuple[str, ...]:
-        return tuple(store.get_plural_tags(target))
+    def _tags_for_locale(locale: str | None, count: int) -> list[str]:
+        return get_cldr_plural_tags(locale or "en", count)
+
+    @classmethod
+    def _positional_tags(cls, store, target: multistring) -> tuple[str, ...]:
+        locale = (
+            store.get_base_locale_code()
+            if store.gettargetlanguage() is not None
+            else None
+        )
+        return tuple(cls._tags_for_locale(locale, len(target.strings)))
 
     def bind_plural_projection(self, store) -> None:
         """Resolve a newly constructed positional unit against its destination."""
@@ -903,13 +989,95 @@ class NamedPluralUnit(TranslationUnit):
             tags = self._positional_tags(store, self.target)
             self._forms = self._merge_positional(self.target, tags, None)
             self._projection = tags
+        elif self._detached_language is not ...:
+            # Label pending appends before the destination store owns the unit.
+            self._merge_positional(self.target, self._current_projection(), self._forms)
         if self._projection_language is ...:
             self._projection_language = store.gettargetlanguage()
+
+    def copy(self) -> Self:
+        """Copy native fields and preserve category labels for detached edits."""
+        self.snapshot_plural_locale()
+        return deepcopy(self, {id(self._store): None})
+
+    def _set_target_from_rich(self, target: multistring) -> None:
+        # A rich target carries the edited values but no category labels.
+        tags = self._current_projection()
+        if (
+            tags
+            and len(target.strings) == len(tags)
+            and self._same_plural_order(
+                self._receiver_projection_language(self._projection_language), target
+            )
+        ):
+            forms = self._merge_positional(target, tags, self._forms)
+            self.set_plural_projection(forms, tags)
+        elif not isinstance(self.target, multistring) and len(target.strings) == 1:
+            self.target = str(target)
+        else:
+            super()._set_target_from_rich(target)
+
+    def _receiver_projection_language(self, fallback):
+        """Prefer the receiving store's current or saved locale to donor metadata."""
+        if self._store is not None:
+            return self._store.gettargetlanguage()
+        if self._detached_language is not ...:
+            return self._detached_language
+        return fallback
+
+    def _available_tags(self, target: multistring) -> tuple[str, ...]:
+        if self._store is not None:
+            return self._positional_tags(self._store, target)
+        language = self._receiver_projection_language(self._projection_language)
+        if language is ...:
+            return self._projection
+        locale = _base_locale_code(language) if language is not None else None
+        return tuple(self._tags_for_locale(locale, len(target.strings)))
+
+    @classmethod
+    def buildfromunit(cls, unit: TranslationUnit) -> Self:
+        newunit = super().buildfromunit(unit)
+        if type(unit) is not cls and (forms := unit._plural_forms_for_merge()):
+            # A foreign positional view can omit named translations or put a
+            # lone category in a slot with a different destination meaning.
+            named = {tag: forms[tag] for tag in cldr_plural_categories if tag in forms}
+            if len(named) >= cls._minimum_named_forms:
+                newunit._projection = tuple(named)
+                newunit._replace_plural_forms(named)
+        return newunit
+
+    def snapshot_plural_locale(self) -> None:
+        """Resolve appended positions and remember the locale for detached edits."""
+        if self._store is not None:
+            self._current_projection()
+            self._detached_language = self._store.gettargetlanguage()
+
+    def _current_projection(self) -> tuple[str, ...]:
+        target = self.target
+        tags = self._projection
+        if (
+            not isinstance(target, multistring)
+            or not tags
+            or len(target.strings) <= len(tags)
+        ):
+            return tags
+        available = self._available_tags(target)
+        expanded = (tags + tuple(tag for tag in available if tag not in tags))[
+            : len(target.strings)
+        ]
+        if len(expanded) == len(target.strings):
+            # Once a position has a label it travels with the unit.
+            self._projection = expanded
+            if self._store is not None and self._store._indexes_ready:
+                self._invalidate_store_indexes()
+        return expanded
 
     def _get_plural_forms(self) -> dict[str, str] | None:
         if not isinstance(self.target, multistring) or not self._projection:
             return None
-        return self._merge_positional(self.target, self._projection, self._forms)
+        return self._merge_positional(
+            self.target, self._current_projection(), self._forms
+        )
 
     def set_plural_projection(self, forms: dict[str, str], tags) -> None:
         """Load explicit forms and the labels used for positional access."""
@@ -920,30 +1088,73 @@ class NamedPluralUnit(TranslationUnit):
         self._rich_target = None
         self._invalidate_store_indexes()
 
+    def _same_plural_order(self, language, target: multistring) -> bool:
+        saved = self._projection_language
+        if saved == language:
+            return True
+        if saved is ... or language is ...:
+            return False
+        count = len(target.strings)
+        previous = _base_locale_code(saved) if saved is not None else None
+        current = _base_locale_code(language) if language is not None else None
+        return self._tags_for_locale(previous, count) == self._tags_for_locale(
+            current, count
+        )
+
     def isblank(self) -> bool:
         return super().isblank() and not self._has_target_text()
 
     def istranslatable(self) -> bool:
         return super().istranslatable() or self._has_target_text()
 
+    def _merge_scalar_target(self, tag: str, text: str) -> None:
+        super()._merge_scalar_target(tag, text)
+        self._refresh_merged_projection()
+
+    def _merge_named_target(self, forms: Mapping[str, str]) -> None:
+        # Keep an empty group representable in formats requiring a category.
+        if not forms and not self._allows_empty_plural_group:
+            forms = dict.fromkeys(self._projection, "")
+        super()._merge_named_target(forms)
+        self._refresh_merged_projection()
+
+    def _refresh_merged_projection(self) -> None:
+        """Expose a merged target in the destination's actual positional order."""
+        tags = self._available_tags(self.target)
+        if self._projection != tags:
+            forms = self._get_plural_forms()
+            if forms is not None:
+                self.set_plural_projection(forms, tags)
+        self._projection_language = self._receiver_projection_language(
+            self._projection_language
+        )
+
     def _replace_plural_forms(self, forms: dict[str, str]) -> None:
-        if not forms or any(tag not in cldr_plural_categories for tag in forms):
+        if (not forms and not self._allows_empty_plural_group) or any(
+            tag not in cldr_plural_categories for tag in forms
+        ):
             raise ValueError("Expected at least one recognized plural category")
-        self.set_plural_projection(forms, self._projection)
+        language = self._receiver_projection_language(self._projection_language)
+        tags = self._projection
+        if not self._same_plural_order(language, self.target):
+            tags = self._available_tags(self.target)
+        self.set_plural_projection(forms, tags)
+        self._projection_language = language
 
     @TranslationUnit.target.setter
     def target(self, target) -> None:
         if isinstance(target, multistring) and (
             self._store is not None or self._projection
         ):
-            tags = self._projection
             language = self._projection_language
             if self._store is not None:
                 language = self._store.gettargetlanguage()
-                # A parsed sparse projection carries its own labels. Writing it
-                # back verbatim must keep them unless the locale changed.
-                if target is not self._target or language != self._projection_language:
-                    tags = self._positional_tags(self._store, target)
+            elif target is not self._target and self._detached_language is not ...:
+                language = self._detached_language
+            if target is self._target and self._same_plural_order(language, target):
+                tags = self._current_projection()
+            else:
+                tags = self._available_tags(target)
 
             # Capture edits to mutable legacy strings before changing their labels.
             existing = (
@@ -1065,6 +1276,7 @@ class TranslationStore(Generic[U]):
     """A list of file extensions associated with this store type"""
     _binary = False
     """Indicates whether a file should be accessed as a binary file."""
+    _bound_parse_input = False
     suggestions_in_format = False
     """Indicates if format can store suggestions and alternative translation
     for a unit"""
@@ -1143,9 +1355,9 @@ class TranslationStore(Generic[U]):
         """
         remaining = _parsed_unit_limit.get()
         if remaining is not None:
-            if remaining[0] == 0:
+            if remaining == 0:
                 raise ParseError("translation file exceeds the unit extraction limit")
-            remaining[0] -= 1
+            _parsed_unit_limit.set(remaining - 1)
         self._indexes_ready = False
         unit._store = self
         self.units.append(unit)
@@ -1159,6 +1371,8 @@ class TranslationStore(Generic[U]):
 
         :param unit: The unit that will be removed.
         """
+        if isinstance(unit, NamedPluralUnit):
+            unit.snapshot_plural_locale()
         self.units.remove(unit)
         self.remove_unit_from_index(unit)
         self._indexes_ready = False
@@ -1338,6 +1552,7 @@ class TranslationStore(Generic[U]):
         """Convert the string representation back to an object."""
         newstore = cls()
         if isinstance(storestring, str):
+            cls._check_parse_input_size(storestring)
             # parse() is expecting bytes
             storestring = storestring.encode(cls.default_encoding)
         newstore.parse(storestring)
@@ -1441,30 +1656,92 @@ class TranslationStore(Generic[U]):
 
     def savefile(self, storefile) -> None:
         """Write the string representation to the given file (or filename)."""
-        if isinstance(storefile, str):
+        self._write_savefile(storefile, self.serialize)
+
+    def _write_savefile(self, storefile, write: Callable[[IO[bytes]], object]) -> None:
+        if isinstance(storefile, (str, os.PathLike)):
             storefile = open(storefile, "wb")
         self.fileobj = storefile
         self._assignname()
-        self.serialize(storefile)
-        storefile.close()
+        try:
+            write(storefile)
+        finally:
+            storefile.close()
+
+    def _get_save_filename(self) -> str:
+        fileobj = getattr(self, "fileobj", None)
+        if fileobj:
+            fileobj.close()
+            filename = getattr(fileobj, "name", getattr(fileobj, "filename", None))
+        else:
+            filename = getattr(self, "filename", None)
+        if not filename:
+            raise ValueError("No file or filename to save to")
+        return filename
 
     def save(self) -> None:
         """Save to the file that data was originally read from, if available."""
-        fileobj = getattr(self, "fileobj", None)
-        if not fileobj:
-            if hasattr(self, "filename"):
-                fileobj = open(self.filename, "wb")
-        else:
-            fileobj.close()
-            filename = getattr(fileobj, "name", getattr(fileobj, "filename", None))
-            if not filename:
-                raise ValueError("No file or filename to save to")
-            fileobj = open(filename, "wb")
-        self.savefile(fileobj)
+        with open(self._get_save_filename(), "wb") as fileobj:
+            self.savefile(fileobj)
+
+    @classmethod
+    def _parse_input_byte_limit(cls) -> int | None:
+        if (
+            cls._bound_parse_input
+            and (remaining := get_parsed_unit_limit()) is not None
+        ):
+            return max(1024 * 1024, 1024 * remaining)
+        return None
+
+    @classmethod
+    def _check_parse_input_size(cls, data: str | bytes) -> None:
+        limit = cls._parse_input_byte_limit()
+        if limit is None:
+            return
+        if len(data) > limit:
+            raise ParseError(f"input exceeds the {limit} byte parse limit")
+        if isinstance(data, str) and len(data) > limit // 4 and not data.isascii():
+            size = 0
+            for start in range(0, len(data), _PARSE_INPUT_CHUNK_SIZE):
+                chunk = data[start : start + _PARSE_INPUT_CHUNK_SIZE]
+                size += len(chunk.encode("utf-8", errors="surrogatepass"))
+                if size > limit:
+                    raise ParseError(f"input exceeds the {limit} byte parse limit")
+
+    @classmethod
+    def _read_parse_input(cls, handle: IO[Any]) -> str | bytes:
+        limit = cls._parse_input_byte_limit()
+        if limit is None:
+            return handle.read()
+        chunks: list[Any] = []
+        size = 0
+        binary = False
+        while True:
+            remaining = limit - size
+            if binary:
+                request = min(_PARSE_INPUT_CHUNK_SIZE, remaining + 1)
+            else:
+                # Until the first read, assume this may be a text stream.
+                request = max(1, min(_PARSE_INPUT_CHUNK_SIZE, remaining) // 4)
+            chunk = handle.read(request)
+            if not chunk:
+                break
+            binary = not isinstance(chunk, str)
+            size += (
+                len(chunk)
+                if binary
+                else len(chunk.encode("utf-8", errors="surrogatepass"))
+            )
+            if size > limit:
+                raise ParseError(f"input exceeds the {limit} byte parse limit")
+            chunks.append(chunk)
+        if isinstance(chunk, str):
+            return "".join(chunks)
+        return b"".join(chunks)
 
     @classmethod
     def _from_handle(cls, storehandle):
-        storestring = storehandle.read()
+        storestring = cls._read_parse_input(storehandle)
         newstore = cls.parsestring(storestring)
         newstore.fileobj = storehandle
         newstore._assignname()
@@ -1504,13 +1781,7 @@ class TranslationStore(Generic[U]):
         return "id"
 
     def get_base_locale_code(self) -> str:
-        locale = self.gettargetlanguage()
-        if not locale:
-            return "en"
-        # Handle b+ style language codes and standardize
-        return (
-            locale.removeprefix("b+").replace("_", "-").replace("+", "-").split("-")[0]
-        )
+        return _base_locale_code(self.gettargetlanguage())
 
     def get_plural_tags(
         self, target: list[str] | str | multistring | None = None

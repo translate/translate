@@ -167,6 +167,13 @@ class TestEncoding:
         # (because chars > 255 are escaped as \uXXXX which are ASCII)
         quoted_iso.encode("iso-8859-1")
 
+    def test_javapropertiesencode_non_bmp(self) -> None:
+        """Characters above U+FFFF are written as a surrogate pair, as Java expects."""
+        assert quote.javapropertiesencode("😀", encoding="ascii") == r"\uD83D\uDE00"
+        assert quote.javapropertiesencode("a😀é") == r"a\uD83D\uDE00é"
+        # Largest code point
+        assert quote.javapropertiesencode("\U0010ffff") == r"\uDBFF\uDFFF"
+
     def test_java_utf8_properties_encode(self) -> None:
         assert quote.java_utf8_properties_encode("abc") == "abc"
         assert quote.java_utf8_properties_encode("abcḓ") == "abcḓ"
@@ -196,6 +203,21 @@ class TestEncoding:
         assert quote.propertiesdecode("abc\N{LEFT CURLY BRACKET}") == "abc{"
         assert quote.propertiesdecode("abc\\") == "abc\\"
         assert quote.propertiesdecode("abc\\") == "abc\\"
+
+    def test_propertiesdecode_surrogate_pair(self) -> None:
+        assert quote.propertiesdecode(r"\uD83D\uDE00") == "😀"
+        assert quote.propertiesdecode(r"a\ud83d\ude00b") == "a😀b"
+        assert quote.propertiesdecode(r"\uDBFF\uDFFF") == "\U0010ffff"
+        # Unpaired surrogates are left as they were
+        assert quote.propertiesdecode(r"\uD83Dx") == "\ud83dx"
+        assert quote.propertiesdecode(r"\uD83D\u0041") == "\ud83dA"
+
+    def test_properties_roundtrip_non_bmp(self) -> None:
+        for encoding in ("ascii", "iso-8859-1"):
+            text = "smile 😀 café"
+            encoded = quote.javapropertiesencode(text, encoding=encoding)
+            encoded.encode(encoding)
+            assert quote.propertiesdecode(encoded) == text
 
     def test_controlchars(self) -> None:
         assert quote.javapropertiesencode(quote.propertiesdecode("\u0001")) == r"\u0001"
