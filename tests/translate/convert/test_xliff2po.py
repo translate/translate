@@ -47,6 +47,7 @@ class TestXLIFF2PO:
         assert [(unit.getcontext(), unit.source, unit.target) for unit in units] == [
             ("verb", "Open", "Open die deur")
         ]
+        assert b'msgctxt "verb"' in bytes(pofile)
 
     def test_minimal(self) -> None:
         minixlf = (

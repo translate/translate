@@ -522,3 +522,15 @@ msgstr "Hoek"
         assert [(unit.getcontext(), unit.source) for unit in units] == [
             ('a <b> & "c"', "Angle")
         ]
+
+    def test_kde_msgid_comment_is_not_a_msgctxt(self) -> None:
+        """A KDE-style msgid comment is not a context and must not become one."""
+        minipo = r"""msgid ""
+"_: KDE context\n"
+"Real source"
+msgstr "Translated"
+"""
+        xliff = self.po2xliff(minipo)
+        assert xliff.units[0].source == "Real source"
+        node = xliff.units[0].xmlelement
+        assert self.getcontexttuples(node, xliff.namespace) == []

@@ -78,8 +78,9 @@ class po2xliff:
                     "po-reference", self.contextlist(location), purpose="location"
                 )
 
-            # Handle msgctxt
-            context = inputunit.getcontext()
+            # Handle msgctxt. getcontext() also returns KDE-style msgid
+            # comments, which are not a context, so read the msgctxt itself.
+            context = inputunit.getpreviouscontext()
             if context:
                 unit.createcontextgroup(
                     "po-msgctxt", [("x-po-msgctxt", context)], purpose="information"
