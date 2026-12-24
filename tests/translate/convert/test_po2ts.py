@@ -156,6 +156,31 @@ msgstr "Offnen"
         )
         assert units[0].getnotes("translator") == "check the menu"
 
+    def test_template_plural_without_numerusform(self) -> None:
+        """An unfinished plural message in the template is filled in."""
+        units = self._fill_template(
+            b"""<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="de">
+<context>
+    <name>Main</name>
+    <message numerus="yes">
+        <source>%n file(s)</source>
+        <translation type="unfinished"/>
+    </message>
+</context>
+</TS>
+""",
+            b"""#: Main#1
+msgid "%n file"
+msgid_plural "%n files"
+msgstr[0] "%n Datei"
+msgstr[1] "%n Dateien"
+""",
+        )
+        assert len(units) == 1
+        assert units[0].target.strings == ["%n Datei", "%n Dateien"]
+
     def test_simple_unicode_unit(self) -> None:
         """Checks that a simple unit with unicode strings."""
         minipo = r'''#: unicode.cpp

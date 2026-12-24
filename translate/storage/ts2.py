@@ -156,7 +156,8 @@ class tsunit(lisa.LISAunit):
         targetnode = self._gettargetnode()
         if self.hasplural():
             numerus_nodes = targetnode.findall(self.namespaced("numerusform"))
-            return multistring([node.text or "" for node in numerus_nodes])
+            # An unfinished plural translation can have no numerusform yet.
+            return multistring([node.text or "" for node in numerus_nodes] or [""])
         return targetnode.text or ""
 
     @target.setter
