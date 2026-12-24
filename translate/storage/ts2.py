@@ -226,7 +226,8 @@ class tsunit(lisa.LISAunit):
     @property
     def target(self):
         if self.hasplural():
-            return multistring(self._plural_targets())
+            # An unfinished plural translation can have no numerusform yet.
+            return multistring(self._plural_targets() or [""])
         return _read_text(self._gettargetnode()) or ""
 
     @target.setter
