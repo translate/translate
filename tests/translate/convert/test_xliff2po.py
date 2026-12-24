@@ -30,6 +30,25 @@ class TestXLIFF2PO:
         print(bytes(outputpo))
         return outputpo
 
+    def test_msgctxt(self) -> None:
+        """A msgctxt stored in a context group becomes a po msgctxt."""
+        minixlf = (
+            self.xliffskeleton
+            % """<trans-unit>
+        <source>Open</source>
+        <target>Open die deur</target>
+        <context-group name="po-msgctxt" purpose="information">
+          <context context-type="x-po-msgctxt">verb</context>
+        </context-group>
+      </trans-unit>"""
+        )
+        pofile = self.xliff2po(minixlf)
+        units = [unit for unit in pofile.units if not unit.isheader()]
+        assert [(unit.getcontext(), unit.source, unit.target) for unit in units] == [
+            ("verb", "Open", "Open die deur")
+        ]
+        assert b'msgctxt "verb"' in bytes(pofile)
+
     def test_minimal(self) -> None:
         minixlf = (
             self.xliffskeleton
