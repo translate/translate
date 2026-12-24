@@ -147,6 +147,19 @@ class Xliff1Unit(XliffUnit):
         if lang:
             setXMLlang(alttrans, lang)
 
+    def getcontext(self) -> str:
+        """Returns the msgctxt stored in this unit's context groups, if any."""
+        element = getattr(self, "xmlelement", None)
+        if element is not None:
+            for group in element.findall(self.namespaced("context-group")):
+                for context in group.findall(self.namespaced("context")):
+                    if context.get("context-type") == "x-po-msgctxt":
+                        return lisa.getText(
+                            context,
+                            getXMLspace(element, self._default_xml_space),
+                        )
+        return super().getcontext()
+
     def getalttrans(self, origin=None):
         """
         Returns <alt-trans> for the given origin as a list of units. No

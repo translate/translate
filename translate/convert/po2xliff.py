@@ -78,6 +78,13 @@ class po2xliff:
                     "po-reference", self.contextlist(location), purpose="location"
                 )
 
+            # Handle msgctxt
+            context = inputunit.getcontext()
+            if context:
+                unit.createcontextgroup(
+                    "po-msgctxt", [("x-po-msgctxt", context)], purpose="information"
+                )
+
             # Handle #. automatic comments
             comment = inputunit.getnotes("developer")
             if comment:

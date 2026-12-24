@@ -38,6 +38,9 @@ class xliff2po:
             thepo.source = ""
         else:
             thepo.source = transunit.source
+            context = transunit.getcontext()
+            if context:
+                thepo.setcontext(context)
         thepo.target = transunit.target
 
         # Location comments

@@ -1,4 +1,4 @@
-from translate.convert import po2xliff
+from translate.convert import po2xliff, xliff2po
 from translate.misc.xml_helpers import XML_NS, getText
 from translate.storage import po, poxliff
 
@@ -448,3 +448,77 @@ msgstr ""
         assert xliff.units[1].isapproved()
         assert xliff.units[2].xmlelement.get("approved") != "yes"
         assert not xliff.units[2].isapproved()
+
+    def test_msgctxt_is_written_to_xliff(self) -> None:
+        minipo = r"""msgctxt "verb"
+msgid "Open"
+msgstr "Open the door"
+"""
+        xliff = self.po2xliff(minipo)
+        node = xliff.units[0].xmlelement
+        assert self.getcontexttuples(node, xliff.namespace) == [
+            ("x-po-msgctxt", "verb")
+        ]
+
+    @staticmethod
+    def roundtrip(xliff):
+        """Converts XLIFF output back to a po store."""
+        return xliff2po.xliff2po().convertstore(bytes(xliff))
+
+    def test_msgctxt_roundtrip_keeps_both_units(self) -> None:
+        minipo = r"""msgctxt "verb"
+msgid "Open"
+msgstr "Open the door"
+
+msgctxt "noun"
+msgid "Open"
+msgstr "The open door"
+"""
+        back = self.roundtrip(self.po2xliff(minipo))
+        units = [unit for unit in back.units if not unit.isheader()]
+        assert [(unit.getcontext(), unit.source, unit.target) for unit in units] == [
+            ("verb", "Open", "Open the door"),
+            ("noun", "Open", "The open door"),
+        ]
+
+    def test_msgctxt_without_translation(self) -> None:
+        minipo = r"""msgctxt "menu"
+msgid "File"
+msgstr ""
+"""
+        back = self.roundtrip(self.po2xliff(minipo))
+        units = [unit for unit in back.units if not unit.isheader()]
+        assert [(unit.getcontext(), unit.source, unit.target) for unit in units] == [
+            ("menu", "File", "")
+        ]
+
+    def test_msgctxt_next_to_unit_without_context(self) -> None:
+        minipo = r"""msgid "Plain"
+msgstr "Eenvoudig"
+
+msgctxt "verb"
+msgid "Open"
+msgstr "Open die deur"
+"""
+        back = self.roundtrip(self.po2xliff(minipo))
+        units = [unit for unit in back.units if not unit.isheader()]
+        assert [(unit.getcontext(), unit.source, unit.target) for unit in units] == [
+            ("", "Plain", "Eenvoudig"),
+            ("verb", "Open", "Open die deur"),
+        ]
+
+    def test_msgctxt_needing_xml_escaping(self) -> None:
+        minipo = r"""msgctxt "a <b> & \"c\""
+msgid "Angle"
+msgstr "Hoek"
+"""
+        xliff = self.po2xliff(minipo)
+        node = xliff.units[0].xmlelement
+        assert self.getcontexttuples(node, xliff.namespace) == [
+            ("x-po-msgctxt", 'a <b> & "c"')
+        ]
+        back = self.roundtrip(xliff)
+        units = [unit for unit in back.units if not unit.isheader()]
+        assert [(unit.getcontext(), unit.source) for unit in units] == [
+            ('a <b> & "c"', "Angle")
+        ]
