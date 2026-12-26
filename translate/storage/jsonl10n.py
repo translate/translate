@@ -520,6 +520,9 @@ class I18NextFile(JsonNestedFile):
                     raise ValueError("Invalid i18next plural group")
                 plural_simple.remove(plural_base)
                 candidates = [key, f"{key}_plural"]
+            elif key.endswith("_plural") and key.removesuffix("_plural") in keys:
+                plural_base = key.removesuffix("_plural")
+                candidates = [plural_base, key]
             elif "_" in key:
                 plural_base, digit = key.rsplit("_", 1)
                 if plural_base in plural_multiple and digit.isdigit():

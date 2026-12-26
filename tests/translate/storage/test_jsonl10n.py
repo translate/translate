@@ -1143,6 +1143,20 @@ class TestWebExtensionStore(test_monolingual.TestMonolingualStore):
 class TestI18NextStore(test_monolingual.TestMonolingualStore):
     StoreClass = jsonl10n.I18NextFile
 
+    def test_plural_before_base(self) -> None:
+        store = self.StoreClass()
+        store.settargetlanguage("sw")
+        store.parse('{"item_plural":"many","item":"one","other_plural":"standalone"}')
+
+        assert [unit.getid() for unit in store.units] == [".item", ".other_plural"]
+        assert store.units[0].target.strings == ["one", "many"]
+        store.units[0].target = multistring(["one", "updated"])
+        assert json.loads(bytes(store)) == {
+            "item": "one",
+            "item_plural": "updated",
+            "other_plural": "standalone",
+        }
+
     def test_serialize(self) -> None:
         store = self.StoreClass()
         store.settargetlanguage("ar")
