@@ -1157,6 +1157,29 @@ class TestI18NextStore(test_monolingual.TestMonolingualStore):
             "other_plural": "standalone",
         }
 
+    @mark.parametrize(
+        ("first_key", "suffix"),
+        [("item", "item_plural"), ("item_0", "item_1")],
+    )
+    @mark.parametrize("extra_first", [False, True])
+    def test_plural_key_belongs_to_one_group(
+        self, first_key, suffix, extra_first
+    ) -> None:
+        extra = f"{suffix}_plural"
+        keys = [extra, first_key, suffix] if extra_first else [first_key, suffix, extra]
+        store = self.StoreClass()
+        store.settargetlanguage("sw")
+        store.parse(json.dumps(dict.fromkeys(keys, "original")))
+
+        assert [unit.getid() for unit in store.units] == [".item", f".{extra}"]
+        store.units[0].target = multistring(["one", "updated"])
+        saved = self.StoreClass()
+        saved.settargetlanguage("sw")
+        saved.parse(bytes(store))
+        assert saved.units[0].target.strings == ["one", "updated"]
+        assert saved.units[1].getid() == f".{extra}"
+        assert saved.units[1].target == "original"
+
     def test_serialize(self) -> None:
         store = self.StoreClass()
         store.settargetlanguage("ar")

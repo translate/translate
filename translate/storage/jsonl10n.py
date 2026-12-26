@@ -509,6 +509,7 @@ class I18NextFile(JsonNestedFile):
         plural_simple = {
             key.rsplit("_", 1)[0] for key in keys if key.endswith("_plural")
         }
+        deferred = []
         processed = set()
         for key in keys:
             if key in processed:
@@ -521,8 +522,10 @@ class I18NextFile(JsonNestedFile):
                 plural_simple.remove(plural_base)
                 candidates = [key, f"{key}_plural"]
             elif key.endswith("_plural") and key.removesuffix("_plural") in keys:
-                plural_base = key.removesuffix("_plural")
-                candidates = [plural_base, key]
+                # Let the base claim its suffix. It may itself belong to a
+                # numbered group or be the suffix of an earlier key.
+                deferred.append(key)
+                continue
             elif "_" in key:
                 plural_base, digit = key.rsplit("_", 1)
                 if plural_base in plural_multiple and digit.isdigit():
@@ -537,6 +540,10 @@ class I18NextFile(JsonNestedFile):
                     items.append(item)
                 yield plural_base, items
             else:
+                yield key, []
+
+        for key in deferred:
+            if key not in processed:
                 yield key, []
 
     @staticmethod
