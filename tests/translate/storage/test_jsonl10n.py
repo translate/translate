@@ -1,5 +1,6 @@
 import json
 from io import BytesIO
+from itertools import permutations
 
 from pytest import mark, raises
 
@@ -1142,6 +1143,61 @@ class TestWebExtensionStore(test_monolingual.TestMonolingualStore):
 
 class TestI18NextStore(test_monolingual.TestMonolingualStore):
     StoreClass = jsonl10n.I18NextFile
+
+    def test_plural_before_base(self) -> None:
+        store = self.StoreClass()
+        store.settargetlanguage("sw")
+        store.parse('{"item_plural":"many","item":"one","other_plural":"standalone"}')
+
+        assert [unit.getid() for unit in store.units] == [".item", ".other_plural"]
+        assert store.units[0].target.strings == ["one", "many"]
+        store.units[0].target = multistring(["one", "updated"])
+        assert json.loads(bytes(store)) == {
+            "item": "one",
+            "item_plural": "updated",
+            "other_plural": "standalone",
+        }
+
+    @mark.parametrize(
+        ("first_key", "suffix"),
+        [("item", "item_plural"), ("item_0", "item_1")],
+    )
+    @mark.parametrize("extra_first", [False, True])
+    def test_plural_key_belongs_to_one_group(
+        self, first_key, suffix, extra_first
+    ) -> None:
+        extra = f"{suffix}_plural"
+        keys = [extra, first_key, suffix] if extra_first else [first_key, suffix, extra]
+        store = self.StoreClass()
+        store.settargetlanguage("sw")
+        store.parse(json.dumps(dict.fromkeys(keys, "original")))
+
+        assert [unit.getid() for unit in store.units] == [".item", f".{extra}"]
+        store.units[0].target = multistring(["one", "updated"])
+        saved = self.StoreClass()
+        saved.settargetlanguage("sw")
+        saved.parse(bytes(store))
+        assert saved.units[0].target.strings == ["one", "updated"]
+        assert saved.units[1].getid() == f".{extra}"
+        assert saved.units[1].target == "original"
+
+    @mark.parametrize(
+        "keys", list(permutations(("item", "item_plural", "item_plural_plural")))
+    )
+    def test_overlapping_plural_suffixes(self, keys) -> None:
+        data = {"item": "one", "item_plural": "many", "item_plural_plural": "extra"}
+        store = self.StoreClass()
+        store.settargetlanguage("sw")
+        store.parse(json.dumps({key: data[key] for key in keys}))
+
+        assert [unit.getid() for unit in store.units] == [
+            ".item",
+            ".item_plural_plural",
+        ]
+        assert store.units[0].target.strings == ["one", "many"]
+        assert store.units[1].target == "extra"
+        store.units[0].target = multistring(["one", "updated"])
+        assert json.loads(bytes(store)) == {**data, "item_plural": "updated"}
 
     def test_serialize(self) -> None:
         store = self.StoreClass()

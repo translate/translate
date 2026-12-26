@@ -35,6 +35,8 @@ Following JSON dialects are supported
 
 * Plain JSON files.
 * i18next v3 & v4
+  In v3, a key and its ``_plural`` counterpart form one translation unit in
+  either order. A lone ``_plural`` key remains a separate string.
 * Web Extension i18n
 * `go-i18n v1 & v2 <https://github.com/nicksnyder/go-i18n>`_
   V1 translation objects preserve explicit plural identifiers and empty forms. Use ``unit.plural_forms`` to edit them by name.
