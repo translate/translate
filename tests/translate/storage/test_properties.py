@@ -1134,6 +1134,22 @@ key=value
         assert propunit.source == "value\nvalue"
         assert propfile.personality.encode(propunit.source) == r"value\nvalue"
 
+    def test_mac_strings_trailing_backslash(self) -> None:
+        r"""Test a value ending in an escaped backslash, as in "C:\\temp\\"."""
+        propsource = (
+            r""""path" = "C:\\temp\\";
+"quote" = "\\\"";
+"next" = "value";
+"""
+        ).encode("utf-16")
+        propfile = self.propparse(propsource, personality="strings")
+        assert [unit.source for unit in propfile.units] == [
+            "C:\\temp\\",
+            '\\"',
+            "value",
+        ]
+        assert bytes(propfile) == propsource
+
     def test_mac_strings_comments(self) -> None:
         """Test .string comment types."""
         propsource = """/* Comment1 */
