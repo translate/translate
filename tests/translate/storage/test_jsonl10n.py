@@ -1,5 +1,6 @@
 import json
 from io import BytesIO
+from itertools import permutations
 
 from pytest import mark, raises
 
@@ -1179,6 +1180,24 @@ class TestI18NextStore(test_monolingual.TestMonolingualStore):
         assert saved.units[0].target.strings == ["one", "updated"]
         assert saved.units[1].getid() == f".{extra}"
         assert saved.units[1].target == "original"
+
+    @mark.parametrize(
+        "keys", list(permutations(("item", "item_plural", "item_plural_plural")))
+    )
+    def test_overlapping_plural_suffixes(self, keys) -> None:
+        data = {"item": "one", "item_plural": "many", "item_plural_plural": "extra"}
+        store = self.StoreClass()
+        store.settargetlanguage("sw")
+        store.parse(json.dumps({key: data[key] for key in keys}))
+
+        assert [unit.getid() for unit in store.units] == [
+            ".item",
+            ".item_plural_plural",
+        ]
+        assert store.units[0].target.strings == ["one", "many"]
+        assert store.units[1].target == "extra"
+        store.units[0].target = multistring(["one", "updated"])
+        assert json.loads(bytes(store)) == {**data, "item_plural": "updated"}
 
     def test_serialize(self) -> None:
         store = self.StoreClass()
