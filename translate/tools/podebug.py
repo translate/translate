@@ -29,8 +29,8 @@ from functools import partial
 from hashlib import md5
 
 from translate.convert import convert, dtd2po
-from translate.storage import factory
-from translate.storage.placeables import StringElem, general
+from translate.storage import factory, po
+from translate.storage.placeables import Ph, StringElem, general
 from translate.storage.placeables import parse as rich_parse
 from translate.storage.placeables.base import ParseCallback
 
@@ -49,6 +49,12 @@ def add_prefix(prefix, stringelems):
 podebug_parsers: list[ParseCallback] = general.parsers.copy()
 podebug_parsers.remove(general.CapsPlaceable.parse)
 podebug_parsers.remove(general.CamelCasePlaceable.parse)
+
+
+class ShellVariablePlaceable(general.RegexParseMixin, Ph):
+    """A gettext sh-format variable, either $name or ${name}."""
+
+    regex = re.compile(r"\$(?:[a-zA-Z_]\w*|\{[a-zA-Z_]\w*\})", re.ASCII)
 
 
 class podebug:
@@ -316,9 +322,15 @@ class podebug:
             )
         rich_string = unit.rich_target if unit.istranslated() else unit.rich_source
         if not isinstance(rich_string, StringElem):
-            rich_string = [
-                rich_parse(string, podebug_parsers) for string in rich_string
-            ]
+            parsers = podebug_parsers
+            if (
+                isinstance(unit, po.pounit)
+                and unit.hastypecomment("sh-format")
+                and not unit.hastypecomment("no-sh-format")
+            ):
+                # Match the entire variable before number parsing splits names.
+                parsers = [ShellVariablePlaceable.parse, *podebug_parsers]
+            rich_string = [rich_parse(string, parsers) for string in rich_string]
         if self.rewritefunc:
             rewritten = [self.rewritefunc(string) for string in rich_string]
             if rewritten:
