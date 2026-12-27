@@ -225,7 +225,16 @@ class ConflictOptionParser(optrecurse.RecursiveOptionParser):
         conflicts = sorted(
             self.conflictmap.items() if per_string else self.grouped_conflicts().items()
         )
-        used_stems = set()
+        # Seed with Windows reserved device names so grouped reports
+        # never try to create e.g. CON.po; they get a suffix instead.
+        used_stems = {
+            "con",
+            "prn",
+            "aux",
+            "nul",
+            *(f"com{i}" for i in range(1, 10)),
+            *(f"lpt{i}" for i in range(1, 10)),
+        }
         for position, (source, translations) in enumerate(conflicts, 1):
             if per_string:
                 # A numeric prefix prevents collisions between similar names
@@ -238,11 +247,13 @@ class ConflictOptionParser(optrecurse.RecursiveOptionParser):
                     :48
                 ]
                 candidate, suffix = stem, 2
-                while candidate in used_stems:
+                # Casefold: Foo/foo must not overwrite each other on
+                # case-insensitive filesystems.
+                while candidate.casefold() in used_stems:
                     candidate = f"{stem}-{suffix}"
                     suffix += 1
                 stem = candidate
-                used_stems.add(stem)
+                used_stems.add(stem.casefold())
             fulloutputpath = os.path.join(options.output, f"{stem}{os.extsep}po")
             conflictfile = po.pofile()
             for _target, unit, filename in translations:

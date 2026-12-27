@@ -172,6 +172,12 @@ class TestConflictOptionParser:
         result = self.run_conflicts([file1, file2])
         assert sorted(result) == ["a.po", "as.po", "file.po", "hello.po"]
 
+    def test_grouped_reports_avoid_reserved_and_case_colliding_names(self):
+        file1 = make_po_bytes([("CON", "one"), ("Foo", "three"), ("foo", "five")])
+        file2 = make_po_bytes([("CON", "two"), ("Foo", "four"), ("foo", "six")])
+        result = self.run_conflicts([file1, file2], ignorecase=False)
+        assert sorted(result) == ["CON-2.po", "Foo.po", "foo-2.po"]
+
     def test_long_reduced_keys_are_truncated_without_overwriting(self):
         long_a = "https://example.com/" + "a" * 60
         long_b = "https://example.com/" + "a" * 59 + "b"
