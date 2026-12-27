@@ -180,10 +180,8 @@ class ConflictOptionParser(optrecurse.RecursiveOptionParser):
             if per_string:
                 if not source:
                     continue
-            else:
-                source = self.flatten(source, " ")
-                if len(source) <= 1:
-                    continue
+            elif len(self.flatten(source, " ")) <= 1:
+                continue
             if len(translations) > 1:
                 uniquetranslations = dict.fromkeys(
                     [target for target, unit, filename in translations]
@@ -195,17 +193,23 @@ class ConflictOptionParser(optrecurse.RecursiveOptionParser):
         """Group conflicts by their longest word, merging simple plurals."""
         reducedmap = {}
 
-        def str_len(x):
-            return len(x)
-
         for source, translations in self.conflictmap.items():
-            words = source.split()
-            words.sort(key=str_len)
-            reducedmap.setdefault(words[-1], []).extend(translations)
+            # Whitespace split only: Z-A / N/A must not reduce to "a".
+            words = []
+            for word in source.split():
+                while word and not word[0].isalnum():
+                    word = word[1:]
+                while word and not word[-1].isalnum():
+                    word = word[:-1]
+                if word:
+                    words.append(word)
+            if words:
+                words.sort(key=len)
+                reducedmap.setdefault(words[-1], []).extend(translations)
         # reduce plurals
         plurals = {}
         for word in reducedmap:
-            if f"{word}s" in reducedmap:
+            if len(word) > 1 and f"{word}s" in reducedmap:
                 plurals[word] = f"{word}s"
         for word, pluralword in plurals.items():
             if word in reducedmap and pluralword in reducedmap:
@@ -218,17 +222,27 @@ class ConflictOptionParser(optrecurse.RecursiveOptionParser):
             f"{len(self.conflictmap)}/{len(self.textmap)} different strings have conflicts"
         )
         per_string = getattr(options, "per_string", False)
-        conflicts = (
-            sorted(self.conflictmap.items())
-            if per_string
-            else self.grouped_conflicts().items()
+        conflicts = sorted(
+            self.conflictmap.items() if per_string else self.grouped_conflicts().items()
         )
+        used_stems = set()
         for position, (source, translations) in enumerate(conflicts, 1):
-            stem = self.flatten(source[:48] if per_string else source, "-")
             if per_string:
                 # A numeric prefix prevents collisions between similar names
                 # and avoids reserved filename stems such as CON on Windows.
-                stem = f"{position:04d}-{stem or 'message'}"
+                stem = f"{position:04d}-{self.flatten(source[:48], '-') or 'message'}"
+            else:
+                # Keep hyphens; replace other unsafe characters with "_".
+                # Truncate to 48 chars like --per-string; suffix on collision.
+                stem = "".join(c if c.isalnum() or c in "-_" else "_" for c in source)[
+                    :48
+                ]
+                candidate, suffix = stem, 2
+                while candidate in used_stems:
+                    candidate = f"{stem}-{suffix}"
+                    suffix += 1
+                stem = candidate
+                used_stems.add(stem)
             fulloutputpath = os.path.join(options.output, f"{stem}{os.extsep}po")
             conflictfile = po.pofile()
             for _target, unit, filename in translations:

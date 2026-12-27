@@ -137,3 +137,46 @@ class TestConflictOptionParser:
         # Should not raise KeyError
         result = self.run_conflicts([file1, file2, file3, file4, file5, file6])
         assert len(result) > 0
+
+    def test_punctuated_short_strings_get_separate_files(self):
+        file1 = make_po_bytes([("n/a", "n/a"), ("Z-A", "Z - A"), ("as", "as")])
+        file2 = make_po_bytes([("N/A", "Non disponible"), ("Z-A", "Z-A"), ("as", "en")])
+        result = self.run_conflicts([file1, file2])
+        assert sorted(result) == ["as.po", "n_a.po", "z-a.po"]
+        assert b'msgid "n/a"' in result["n_a.po"]
+        assert b'msgid "Z-A"' in result["z-a.po"]
+        assert b'msgid "as"' in result["as.po"]
+        assert b'msgid "as"' not in result["z-a.po"]
+
+    def test_grouping_strips_edges_and_merges_plurals(self):
+        file1 = make_po_bytes(
+            [
+                ("(hello)", "one"),
+                ("hello", "three"),
+                ("file", "five"),
+                ("files", "seven"),
+                ("x a", "nine"),
+                ("as", "eleven"),
+            ]
+        )
+        file2 = make_po_bytes(
+            [
+                ("(hello)", "two"),
+                ("hello", "four"),
+                ("file", "six"),
+                ("files", "eight"),
+                ("x a", "ten"),
+                ("as", "twelve"),
+            ]
+        )
+        result = self.run_conflicts([file1, file2])
+        assert sorted(result) == ["a.po", "as.po", "file.po", "hello.po"]
+
+    def test_long_reduced_keys_are_truncated_without_overwriting(self):
+        long_a = "https://example.com/" + "a" * 60
+        long_b = "https://example.com/" + "a" * 59 + "b"
+        file1 = make_po_bytes([(long_a, "one"), (long_b, "three")])
+        file2 = make_po_bytes([(long_a, "two"), (long_b, "four")])
+        result = self.run_conflicts([file1, file2])
+        assert len(result) == 2
+        assert sorted(len(name) for name in result) == [51, 53]
