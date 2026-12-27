@@ -2757,6 +2757,22 @@ class TestARBJsonFile(test_monolingual.TestMonolingualStore):
         with raises(base.ParseError):
             store.parse('{"key": "value", "@key": {"description": {}}}')
 
+    def test_remove_description(self) -> None:
+        store = self.StoreClass()
+        store.parse(
+            '{"hello": "Hello {name}", "@hello": {"description": "Greeting", '
+            '"placeholders": {"name": {"type": "String"}}}, '
+            '"bye": "Bye", "@bye": {"description": "Farewell"}}'
+        )
+        for unit in store.units:
+            unit.removenotes()
+
+        assert json.loads(bytes(store)) == {
+            "hello": "Hello {name}",
+            "@hello": {"placeholders": {"name": {"type": "String"}}},
+            "bye": "Bye",
+        }
+
     def test_empty_metadata_not_stored(self) -> None:
         """Test that empty metadata is not stored in the output."""
         jsontext = """{
