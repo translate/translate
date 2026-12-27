@@ -57,6 +57,14 @@ class ShellVariablePlaceable(general.RegexParseMixin, Ph):
     regex = re.compile(r"\$(?:[a-zA-Z_]\w*|\{[a-zA-Z_]\w*\})", re.ASCII)
 
 
+# Keep tags intact and recognize variables before other parsers split names.
+shell_parsers = podebug_parsers.copy()
+shell_parsers.insert(
+    shell_parsers.index(general.XMLTagPlaceable.parse) + 1,
+    ShellVariablePlaceable.parse,
+)
+
+
 class podebug:
     def __init__(
         self,
@@ -328,8 +336,7 @@ class podebug:
                 and unit.hastypecomment("sh-format")
                 and not unit.hastypecomment("no-sh-format")
             ):
-                # Match the entire variable before number parsing splits names.
-                parsers = [ShellVariablePlaceable.parse, *podebug_parsers]
+                parsers = shell_parsers
             rich_string = [rich_parse(string, parsers) for string in rich_string]
         if self.rewritefunc:
             rewritten = [self.rewritefunc(string) for string in rich_string]

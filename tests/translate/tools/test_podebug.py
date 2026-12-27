@@ -281,6 +281,13 @@ msgstr[1] "%d articles"
         output = debug.convertstore(postore)
         assert output.units[0].target == "Ŧḗşŧ $name ${_branch2} $user2Name."
 
+    def test_shell_variables_in_markup(self) -> None:
+        postore = po.pofile(
+            b'#, sh-format\nmsgid "<a href=\\"$url\\">Test $name</a>"\nmsgstr ""\n'
+        )
+        output = podebug.podebug(rewritestyle="unicode").convertstore(postore)
+        assert output.units[0].target == '<a href="$url">Ŧḗşŧ $name</a>'
+
     def test_shell_variables_in_translation(self) -> None:
         postore = po.pofile(
             b'#, sh-format\nmsgid "Hello $name"\nmsgstr "Test $name"\n\n'
