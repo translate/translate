@@ -3,7 +3,7 @@ from io import BytesIO
 import pytest
 from pytest import mark
 
-from translate.storage import po, xliff
+from translate.storage import po, pypo, xliff
 from translate.tools import pomerge
 
 
@@ -36,6 +36,7 @@ class TestPOMerge:
         mergeblanks="yes",
         mergefuzzy="yes",
         mergecomments="yes",
+        keep_missing=False,
     ):
         """Merges the sources of the given files and returns a new pofile object."""
         templatefile = BytesIO(templatesource.encode())
@@ -48,6 +49,7 @@ class TestPOMerge:
             mergeblanks=mergeblanks,
             mergefuzzy=mergefuzzy,
             mergecomments=mergecomments,
+            keep_missing=keep_missing,
         )
         outputpostring = outputfile.getvalue()
         return po.pofile(outputpostring)
@@ -222,6 +224,58 @@ msgstr "Dimpled Ring"
         pofile = self.mergestore(templatepo, inputpo)
         print(pofile)
         assert bytes(pofile).decode("utf-8") == expectedpo
+
+    def test_keep_missing_translations_as_obsolete(self) -> None:
+        template = 'msgctxt "verb"\nmsgid "Open"\nmsgstr ""\n'
+        snippet = """msgctxt "status"
+msgid "Open"
+msgstr "Ouvert"
+
+msgctxt "verb"
+msgid "Open"
+msgstr "Ouvrir"
+"""
+        output = self.mergestore(template, snippet, keep_missing=True)
+        active, obsolete = output.units
+        assert active.target == "Ouvrir"
+        assert not active.isobsolete()
+        assert obsolete.isobsolete()
+        assert obsolete.getcontext() == "status"
+        assert obsolete.target == "Ouvert"
+
+        repeated = self.mergestore(bytes(output).decode(), snippet, keep_missing=True)
+        assert bytes(repeated) == bytes(output)
+
+    def test_keep_missing_when_only_obsolete_messages_remain(self) -> None:
+        snippet = """msgid "Old"
+msgstr "Ancien"
+
+msgid "Untranslated"
+msgstr ""
+
+#, fuzzy
+msgid "Fuzzy"
+msgstr "Flou"
+"""
+        template = 'msgid ""\nmsgstr "Language: fr\\n"\n'
+        output = self.mergestore(template, snippet, mergefuzzy="no", keep_missing=True)
+        assert b'#~ msgid "Old"' in bytes(output)
+        assert b'#~ msgstr "Ancien"' in bytes(output)
+        assert b"Untranslated" not in bytes(output)
+        assert b"Fuzzy" not in bytes(output)
+
+    @pytest.mark.parametrize("first", ["fichier", ""])
+    def test_keep_missing_preserves_plural_forms(self, first: str) -> None:
+        snippet = BytesIO(
+            'msgid "file"\nmsgid_plural "files"\n'
+            f'msgstr[0] "{first}"\nmsgstr[1] "fichiers"\n'.encode()
+        )
+        template = BytesIO(b'msgid "Open"\nmsgstr "Ouvrir"\n')
+        output = BytesIO()
+        assert pomerge.mergestore(snippet, output, template, keep_missing=True)
+        archived = pypo.pofile(output.getvalue()).units[-1]
+        assert archived.isobsolete()
+        assert archived.target.strings == [first, "fichiers"]
 
     def test_reflowed_source_comments(self) -> None:
         """

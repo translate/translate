@@ -29,23 +29,42 @@ for examples and usage instructions.
 import logging
 
 from translate.convert import convert
-from translate.storage import factory
+from translate.storage import factory, pypo
 from translate.storage.poheader import poheader
 
 logger = logging.getLogger(__name__)
 
 
-def mergestores(store1, store2, mergeblanks, mergefuzzy, mergecomments):
+def mergestores(
+    store1, store2, mergeblanks, mergefuzzy, mergecomments, keep_missing=False
+):
     """Take any new translations in store2 and write them into store1."""
+    if keep_missing and not (
+        isinstance(store1, pypo.pofile) and isinstance(store2, pypo.pofile)
+    ):
+        raise ValueError("--keep-missing requires Python PO stores")
+    obsolete = {}
     for unit2 in store2.units:
         if unit2.isheader():
             if isinstance(store1, poheader):
                 store1.mergeheaders(store2)
             continue
         unit1 = store1.findid(unit2.getid())
-        if unit1 is None:
+        # Falling back to the source could overwrite a different PO context.
+        if unit1 is None and not keep_missing:
             unit1 = store1.findunit(unit2.source)
-        if unit1 is None:
+        if unit1 is None and keep_missing:
+            targets = unit2.target.strings if unit2.hasplural() else [unit2.target]
+            if not any(text.strip() for text in targets) or (
+                not mergefuzzy and unit2.isfuzzy()
+            ):
+                continue
+            missing = store1.UnitClass(unit2.source)
+            missing.setcontext(unit2.getcontext())
+            missing.merge(unit2, overwrite=True, comments=mergecomments)
+            missing.makeobsolete()
+            obsolete[unit2.getid()] = missing
+        elif unit1 is None:
             logger.error("The template does not contain the following unit:\n%s", unit2)
         else:
             if not mergeblanks and len(unit2.target.strip()) == 0:
@@ -53,6 +72,9 @@ def mergestores(store1, store2, mergeblanks, mergefuzzy, mergecomments):
             if not mergefuzzy and unit2.isfuzzy():
                 continue
             unit1.merge(unit2, overwrite=True, comments=mergecomments)
+    # Appending invalidates the template's index, so finish lookups first.
+    for unit in obsolete.values():
+        store1.addunit(unit)
     return store1
 
 
@@ -78,6 +100,7 @@ def mergestore(
     mergeblanks="no",
     mergefuzzy="no",
     mergecomments="yes",
+    keep_missing=False,
 ) -> int:
     try:
         mergecomments = str2bool(mergecomments)
@@ -91,16 +114,20 @@ def mergestore(
         mergefuzzy = str2bool(mergefuzzy)
     except ValueError as error:
         raise ValueError(f"invalid mergefuzzy value: {mergefuzzy!r}") from error
-    inputstore = factory.getobject(inputfile)
+    # libgettextpo omits obsolete plurals when the first translation is empty.
+    classes = {"po": pypo.pofile, "pot": pypo.pofile} if keep_missing else None
+    inputstore = factory.getobject(inputfile, classes=classes)
     if templatefile is None:
         # just merge nothing
         templatestore = type(inputstore)()
     else:
-        templatestore = factory.getobject(templatefile)
+        templatestore = factory.getobject(templatefile, classes=classes)
     outputstore = mergestores(
-        templatestore, inputstore, mergeblanks, mergefuzzy, mergecomments
+        templatestore, inputstore, mergeblanks, mergefuzzy, mergecomments, keep_missing
     )
-    if outputstore.isempty():
+    if outputstore.isempty() and not (
+        keep_missing and any(unit.isobsolete() for unit in outputstore.units)
+    ):
         return 0
     outputstore.serialize(outputfile)
     return 1
@@ -156,6 +183,13 @@ def main() -> None:
     parser.passthrough.append("mergefuzzy")
     parser.add_option(mergecommentsoption)
     parser.passthrough.append("mergecomments")
+    parser.add_option(
+        "--keep-missing",
+        action="store_true",
+        default=False,
+        help="keep translations missing from the PO template as obsolete messages",
+    )
+    parser.passthrough.append("keep_missing")
     parser.run()
 
 
