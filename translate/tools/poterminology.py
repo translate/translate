@@ -229,7 +229,7 @@ class TerminologyExtractor:
         locre = re.compile(r":[0-9]+$")
         for unit in units:
             self.units += 1
-            if unit.isheader():
+            if unit.isheader() or unit.isobsolete() or unit.isfuzzy():
                 continue
             if not self.invert:
                 source = self.clean(unit.source)
