@@ -68,6 +68,10 @@ class pocheckfilter:
         if unit.isheader():
             return []
 
+        # The OpenOffice converters supply their own options without this flag.
+        if not getattr(self.options, "includeobsolete", True) and unit.isobsolete():
+            return []
+
         if not self.options.includefuzzy and unit.isfuzzy():
             return []
 
@@ -279,6 +283,14 @@ def cmdlineparser():
         action="store_false",
         default=True,
         help="exclude units marked fuzzy",
+    )
+    parser.add_option(
+        "",
+        "--noobsolete",
+        dest="includeobsolete",
+        action="store_false",
+        default=True,
+        help="exclude obsolete units",
     )
     parser.add_option(
         "",
