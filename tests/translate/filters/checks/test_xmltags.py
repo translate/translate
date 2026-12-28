@@ -206,6 +206,19 @@ def test_xmltags_reordering_preserves_attributes_and_counts(translated: str) -> 
     assert fails(checks.StandardChecker().xmltags, source, translated)
 
 
+@mark.parametrize("wrapper", ["{}", "<p>{}</p>"])
+def test_xmltags_allows_reordered_siblings_with_different_names(wrapper: str) -> None:
+    check = checks.StandardChecker().xmltags
+    source = wrapper.format(
+        'Press <item type="keycode">F6</item> for <emph>Tools</emph>.'
+    )
+    target = wrapper.format(
+        'Pour <emph>Outils</emph>, tapez <item type="keycode">F6</item>.'
+    )
+    assert passes(check, source, target)
+    assert fails(check, source, target.replace("keycode", "command"))
+
+
 def test_xmltags_reordering_preserves_nesting() -> None:
     """Keep rejecting changed tag structure."""
     assert fails(

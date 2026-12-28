@@ -95,23 +95,20 @@ def tagproperties(matches: list[str], ignore: list[TagProperty]) -> list[TagProp
 
 
 def match_reordered_tags(source: list[_Tag], target: list[_Tag]) -> bool:
-    """Compare tag sequences while allowing structurally identical siblings to move."""
+    """Compare tag trees while allowing sibling subtrees to move."""
     if source == target:
         return True
-    if [tag[0] for tag in source] != [tag[0] for tag in target]:
-        return False
 
-    shapes: dict[tuple[str, tuple[int, ...]], int] = {}
-    subtrees: dict[tuple[int, _Tag, tuple[int, ...]], int] = {}
+    subtrees: dict[tuple[_Tag, tuple[int, ...]], int] = {}
 
     def signature(tags: list[_Tag]) -> tuple[int, ...] | None:
         # Walk backwards so HTML void tags and unmatched openings can be
         # treated as leaves while matching the surrounding opening and closing tags.
-        nodes: list[tuple[int, int]] = []
+        nodes: list[int] = []
         closing_tags: list[tuple[str, int]] = []
         for tag in reversed(tags):
             name = tag[0][0] or ""
-            children: list[tuple[int, int]] = []
+            children: list[int] = []
             if name.startswith("/"):
                 closing_tags.append((name[1:], len(nodes)))
             elif closing_tags and name == closing_tags[-1][0]:
@@ -119,19 +116,16 @@ def match_reordered_tags(source: list[_Tag], target: list[_Tag]) -> bool:
                 children = nodes[start:]
                 del nodes[start:]
 
-            # Keep child tag shapes in order and compare complete subtrees
-            # within that shape, so a declaration moves with its descendants.
-            shape = (name, tuple(child_shape for child_shape, _ in children))
-            shape_id = shapes.setdefault(shape, len(shapes))
-            subtree = (shape_id, tag, tuple(sorted(child for _, child in children)))
-            subtree_id = subtrees.setdefault(subtree, len(subtrees))
-            nodes.append((shape_id, subtree_id))
+            # Word order can change in translation. Sort siblings, keeping each
+            # element's full name, attributes and descendants together.
+            subtree = (tag, tuple(sorted(children)))
+            nodes.append(subtrees.setdefault(subtree, len(subtrees)))
 
         # A stray closing tag makes the structure ambiguous. In this case
         # only an exact match of normalized tags is accepted.
         if closing_tags:
             return None
-        return tuple(sorted(subtree_id for _, subtree_id in nodes))
+        return tuple(sorted(nodes))
 
     source_signature = signature(source)
     return source_signature is not None and source_signature == signature(target)

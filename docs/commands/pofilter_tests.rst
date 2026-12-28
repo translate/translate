@@ -756,10 +756,10 @@ xmltags
 Checks that :doc:`XML/HTML <guide:guide/translation/html>` tags have not been
 translated.
 
-The translation must retain the sequence of full element names, including
-namespace prefixes, and the same opening, closing and self-closing tags.
-Sibling tags with the same nested tag structure can exchange positions.
-Their non-translatable attributes must move with their descendants.
+The translation must preserve full element names, including namespace
+prefixes, and the same opening, closing and self-closing tags. Siblings can
+change places to follow the word order of the target language. Each element
+must keep its non-translatable attributes and its descendants.
 The default checker ignores language metadata in ``xml:lang`` and ``xml-lang``.
 
 The check ignores tags or things that look like tags that cover the whole
