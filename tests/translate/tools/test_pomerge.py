@@ -246,6 +246,32 @@ msgstr "Ouvrir"
         repeated = self.mergestore(bytes(output).decode(), snippet, keep_missing=True)
         assert bytes(repeated) == bytes(output)
 
+    @pytest.mark.parametrize("comments", ["yes", "no"])
+    @pytest.mark.parametrize("context", ["", 'msgctxt "Menu: "\n'])
+    def test_keep_missing_kde_context_once(self, comments: str, context: str) -> None:
+        template = 'msgid "Other"\nmsgstr "Autre"\n'
+        snippet = (
+            f'# Translator note\n{context}msgid ""\n'
+            '"_: action\\n"\n"Open"\nmsgstr "Ouvrir"\n'
+        )
+        original = pypo.pofile(snippet.encode()).units[0]
+        for _ in range(2):
+            output = BytesIO()
+            assert pomerge.mergestore(
+                BytesIO(snippet.encode()),
+                output,
+                BytesIO(template.encode()),
+                mergecomments=comments,
+                keep_missing=True,
+            )
+            template = output.getvalue().decode()
+            _, archived = pypo.pofile(output.getvalue()).units
+            assert archived.isobsolete()
+            assert not archived.isfuzzy()
+            assert archived.getid() == original.getid()
+            assert archived.target == "Ouvrir"
+            assert ("# Translator note" in template) == (comments == "yes")
+
     def test_keep_missing_when_only_obsolete_messages_remain(self) -> None:
         snippet = """msgid "Old"
 msgstr "Ancien"

@@ -60,7 +60,11 @@ def mergestores(
             ):
                 continue
             missing = store1.UnitClass(unit2.source)
-            missing.setcontext(unit2.getcontext())
+            # KDE embeds context in the msgid. merge() copies it along with
+            # comments, but it is part of the message ID even without them.
+            missing.setcontext(unit2.getpreviouscontext())
+            if not mergecomments:
+                missing.msgidcomments = unit2.msgidcomments.copy()
             missing.merge(unit2, overwrite=True, comments=mergecomments)
             missing.makeobsolete()
             obsolete[unit2.getid()] = missing
