@@ -288,6 +288,16 @@ msgstr[1] "%d articles"
         output = podebug.podebug(rewritestyle="unicode").convertstore(postore)
         assert output.units[0].target == '<a href="$url">Ŧḗşŧ $name</a>'
 
+    def test_shell_variables_in_addresses(self) -> None:
+        postore = po.pofile(
+            b'#, sh-format\nmsgid "Test https://example.org/$name.html '
+            b'/tmp/$user2.log $user@example.org"\nmsgstr ""\n'
+        )
+        output = podebug.podebug(rewritestyle="unicode").convertstore(postore)
+        assert output.units[0].target == (
+            "Ŧḗşŧ https://example.org/$name.html /tmp/$user2.log $user@example.org"
+        )
+
     def test_shell_variables_in_translation(self) -> None:
         postore = po.pofile(
             b'#, sh-format\nmsgid "Hello $name"\nmsgstr "Test $name"\n\n'

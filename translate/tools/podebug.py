@@ -57,10 +57,10 @@ class ShellVariablePlaceable(general.RegexParseMixin, Ph):
     regex = re.compile(r"\$(?:[a-zA-Z_]\w*|\{[a-zA-Z_]\w*\})", re.ASCII)
 
 
-# Keep tags intact and recognize variables before other parsers split names.
+# Keep tags and addresses intact, but match variables before numbers split names.
 shell_parsers = podebug_parsers.copy()
 shell_parsers.insert(
-    shell_parsers.index(general.XMLTagPlaceable.parse) + 1,
+    shell_parsers.index(general.NumberPlaceable.parse),
     ShellVariablePlaceable.parse,
 )
 
