@@ -324,7 +324,7 @@ def set_po_max_line_length(store, maxlength) -> None:
 
         unit.wrapper = store.wrapper
         if getattr(unit, "msgctxt", None):
-            unit.msgctxt = unit.quote(unit.getpreviouscontext())
+            unit.msgctxt = unit.quote(unit.getpreviouscontext(), "msgctxt")
         if getattr(unit, "prev_msgctxt", None):
             prev_context = unit.prev_context
             unit.prev_context = prev_context
