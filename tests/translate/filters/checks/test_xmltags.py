@@ -219,6 +219,27 @@ def test_xmltags_allows_reordered_siblings_with_different_names(wrapper: str) ->
     assert fails(check, source, target.replace("keycode", "command"))
 
 
+@mark.parametrize("quote", ['"', "'"])
+def test_xmltags_reordering_checks_attributes_after_quoted_greater_than(
+    quote: str,
+) -> None:
+    check = checks.StandardChecker().xmltags
+    link = f'<a title={quote}A > B{quote} href="one">Help</a>'
+    source = f"<p>{link}<em>Menu</em></p>"
+    reordered = f"<p><em>Menu</em>{link}</p>"
+    assert passes(check, source, reordered)
+    assert fails(check, source, reordered.replace("one", "two"))
+    assert fails(check, source, reordered.replace(' href="one"', ""))
+
+
+def test_xmltags_reordering_preserves_self_closing_tag_with_quoted_gt() -> None:
+    check = checks.StandardChecker().xmltags
+    source = '<p><item title="A > B"/><em>Menu</em></p>'
+    reordered = '<p><em>Menu</em><item title="A > B"/></p>'
+    assert passes(check, source, reordered)
+    assert fails(check, source, reordered.replace("/>", ">"))
+
+
 def test_xmltags_reordering_preserves_nesting() -> None:
     """Keep rejecting changed tag structure."""
     assert fails(

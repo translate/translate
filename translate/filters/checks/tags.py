@@ -25,7 +25,7 @@ import re
 
 # Read names up to a markup delimiter, including namespace prefixes.
 _name = r"""[^\s/<>=!?"']"""
-tagname_re = re.compile(rf"<\s*(/?{_name}*).*?(/)?\s*>", re.DOTALL)
+tagname_re = re.compile(rf"<\s*(/?{_name}*).*?(/)?\s*>\Z", re.DOTALL)
 
 # We allow escaped quotes, probably for old escaping style of OOo helpcontent
 # TODO: remove escaped strings once usage is audited
@@ -33,8 +33,8 @@ property_re = re.compile(
     rf"""\s({_name}+)\s*=\s*((\\?".*?\\?")|(\\?'.*?\\?'))""", re.DOTALL
 )
 
-# The whole tag
-tag_re = re.compile(r"<[^>]+>")
+# Only an unquoted > ends the tag. Keep later attributes in the same match.
+tag_re = re.compile(r"""<(?:[^<>"']|"[^"]*"|'[^']*')+>""")
 
 TagProperty = tuple[str | None, str | None, str | None]
 _Tag = tuple[TagProperty, ...]
