@@ -1258,6 +1258,11 @@ class ARBJsonUnit(base.MetadataTranslationUnit, FlatJsonUnit):
             **kwargs,
         )
 
+    def removenotes(self, origin: str | None = None) -> None:
+        """Remove the description from the metadata saved with this message."""
+        super().removenotes(origin)
+        self.metadata.pop("description", None)
+
     def storevalues(self, output) -> None:
         if self.notes:
             self.metadata["description"] = self.notes
