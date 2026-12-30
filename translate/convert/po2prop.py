@@ -190,13 +190,19 @@ class reprop:
                 new_unit.target = text
                 self.inputstore.locationindex[new_location] = new_unit
 
+    def _is_line_continuation(self, line: str) -> bool:
+        # .strings values run until the closing ";", which this line based
+        # merge does not track, so keep the plain trailing backslash check there
+        if issubclass(self.personality, properties.DialectStrings):
+            return line[-1:] == "\\"
+        return self.personality.is_line_continuation(line)
+
     def convertline(self, line):
         returnline = ""
         # handle multiline msgid if we're in one
         if self.inmultilinemsgid:
-            msgid = quote.rstripeol(line).strip()
-            # see if there's more
-            self.inmultilinemsgid = msgid[-1:] == "\\"
+            # see if there's more; trailing whitespace is part of the value
+            self.inmultilinemsgid = self._is_line_continuation(quote.rstripeol(line))
             # if we're echoing...
             if self.inecho:
                 returnline = line
@@ -206,7 +212,7 @@ class reprop:
         else:
             line = quote.rstripeol(line)
             delimiter_char, delimiter_pos = self.personality.find_delimiter(line)
-            if quote.rstripeol(line)[-1:] == "\\":
+            if self._is_line_continuation(line):
                 self.inmultilinemsgid = True
             if delimiter_pos == -1:
                 key = self.personality.key_strip(line)
