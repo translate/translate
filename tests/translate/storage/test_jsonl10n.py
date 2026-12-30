@@ -1205,6 +1205,58 @@ class TestI18NextStore(test_monolingual.TestMonolingualStore):
 
         assert bytes(store).decode() == JSON_I18NEXT_NESTED_ARRAY
 
+    @mark.parametrize(
+        ("language", "forms"),
+        [
+            ("he", ["one", "two", "tens", "other"]),
+            ("jv", ["zero", "other"]),
+            (None, ["one", "few", "many"]),
+        ],
+    )
+    def test_preserve_numbered_plurals(self, language, forms) -> None:
+        store = self.StoreClass()
+        if language:
+            store.settargetlanguage(language)
+        original = {f"item_{i}": value for i, value in enumerate(forms)}
+        store.parse(json.dumps(original))
+
+        assert json.loads(bytes(store)) == original
+        assert store.units[0].target.strings == forms
+
+        store.units[0].target.extra_strings[-1] = "edited"
+        assert json.loads(bytes(store)) == {
+            **original,
+            f"item_{len(forms) - 1}": "edited",
+        }
+
+    @mark.parametrize("key", ["item", "price"])
+    def test_rename_numbered_plurals(self, key) -> None:
+        store = self.StoreClass()
+        store.settargetlanguage("he")
+        forms = ["one", "two", "tens", "other"]
+        store.parse(json.dumps({"shop": {f"item_{i}": v for i, v in enumerate(forms)}}))
+
+        unit = store.units[0]
+        unit.setid(f".shop.{key}")
+        forms[-1] = "edited"
+        unit.target.extra_strings[-1] = forms[-1]
+        saved = bytes(store)
+
+        assert json.loads(saved) == {
+            "shop": {f"{key}_{i}": v for i, v in enumerate(forms)}
+        }
+        assert store.units[0].target.strings == forms
+
+    def test_rename_generated_plurals(self) -> None:
+        store = self.StoreClass()
+        store.settargetlanguage("en")
+        unit = self.StoreClass.UnitClass(multistring(["one", "many"]), "item")
+        store.addunit(unit)
+        assert json.loads(bytes(store)) == {"item": "one", "item_plural": "many"}
+
+        unit.setid("price")
+        assert json.loads(bytes(store)) == {"price": "one", "price_plural": "many"}
+
     def test_new_plural(self) -> None:
         EXPECTED = """{
     "simple": "the singular",
