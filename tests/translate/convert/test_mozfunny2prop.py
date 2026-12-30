@@ -1,4 +1,5 @@
-from io import BytesIO
+import sys
+from io import BytesIO, TextIOWrapper
 
 from translate.convert import mozfunny2prop
 from translate.storage import po
@@ -49,3 +50,13 @@ class TestInc2PO:
         pounit = self.singleelement(pofile)
         assert pounit.getlocations() == ["MOZ_LANGPACK_CONTRIBUTORS"]
         assert "Joe Solon" in pounit.source
+
+
+def test_main_reads_stdin(monkeypatch, capsys) -> None:
+    for source, expected in (
+        (b"#define TITLE Hello\n", "TITLE = Hello\n"),
+        (b"[Strings]\nTITLE=H\xe9llo\n", "TITLE=H\u00e9llo\n"),
+    ):
+        monkeypatch.setattr(sys, "stdin", TextIOWrapper(BytesIO(source)))
+        mozfunny2prop.main()
+        assert capsys.readouterr().out.endswith(expected)

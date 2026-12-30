@@ -167,6 +167,22 @@ def test_get_comment_end() -> None:
 class TestPropUnit(test_monolingual.TestMonolingualUnit):
     UnitClass = properties.propunit
 
+    @mark.parametrize("encoding", ["iso-8859-1", "utf-8", "utf-16"])
+    @mark.parametrize(
+        "personality", ["java", "java-utf8", "java-utf16", "flex", "gwt", "xwiki"]
+    )
+    def test_leading_space(self, personality: str, encoding: str) -> None:
+        """Check that a leading space in a value is escaped, as Java skips it."""
+        store = properties.propfile(personality=personality, encoding=encoding)
+        store.parse("key=value\n".encode(encoding))
+        for value in (" Files", "  Files ", " "):
+            store.units[0].source = value
+            assert store.units[0].getoutput() == f"key=\\{value}\n"
+
+            parsed = properties.propfile(personality=personality, encoding=encoding)
+            parsed.parse(bytes(store))
+            assert parsed.units[0].source == value
+
     @mark.parametrize("personality", ["java", "java-utf8"])
     def test_copy_preserves_personality_and_effective_encoding(
         self, personality: str
