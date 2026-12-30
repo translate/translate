@@ -1,5 +1,7 @@
 from io import BytesIO
 
+import pytest
+
 from translate.storage import txt
 
 from . import test_monolingual
@@ -53,3 +55,32 @@ Second paragraph
         assert target_store.units[0].source == expected_output
         output = self.txtregen(input_string, no_segmentation=True)
         assert output == expected_output
+
+    @pytest.mark.parametrize(
+        ("flavour", "txtsource", "sources", "expected"),
+        [
+            (
+                "mediawiki",
+                "Intro:\n* item",
+                ["Intro:", "item"],
+                "Intro:\n\n* item",
+            ),
+            (
+                "mediawiki",
+                "Intro:\n== Heading ==",
+                ["Intro:", "Heading"],
+                "Intro:\n\n== Heading ==",
+            ),
+            (
+                "dokuwiki",
+                "Intro:\n  * item",
+                ["Intro:", "item"],
+                "Intro:\n\n  * item",
+            ),
+        ],
+    )
+    def test_markup_after_text(self, flavour, txtsource, sources, expected) -> None:
+        """Markup stays on its line when it directly follows other text."""
+        txtfile = self.StoreClass(BytesIO(txtsource.encode()), flavour=flavour)
+        assert [unit.source for unit in txtfile.units] == sources
+        assert bytes(txtfile).decode("utf-8") == expected

@@ -45,6 +45,7 @@ Following JSON dialects are supported
   Plural selectors expose their category cases through ``plural_forms``.
   Named edits retain the selector argument and existing case metadata.
 * `ARB <https://github.com/google/app-resource-bundle/wiki/ApplicationResourceBundleSpecification>`_
+  Use ``unit.removenotes()`` to remove the description of a message while keeping its placeholders and other metadata.
 * `FormatJS <https://formatjs.io/docs/getting-started/message-extraction/>`_
 * `RESJSON <https://docs.rws.com/en-US/sdl-passolo-help-785448/add-in-for-javascript-object-notation-json-file-format-types-410873>`_ (JavaScript Resource File)
 
