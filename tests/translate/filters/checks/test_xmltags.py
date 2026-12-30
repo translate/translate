@@ -240,6 +240,22 @@ def test_xmltags_reordering_preserves_self_closing_tag_with_quoted_gt() -> None:
     assert fails(check, source, reordered.replace("/>", ">"))
 
 
+@mark.parametrize("markup", ["<!-- {} -->", "<![CDATA[{}]]>"])
+def test_xmltags_treats_comment_and_cdata_contents_as_text(markup: str) -> None:
+    check = checks.StandardChecker().xmltags
+    source = "<p>" + markup.format('Don\'t >\n<a href="one">') + "<b>Next</b></p>"
+    target = "<p>" + markup.format('Ne pas >\n<a href="two">') + "<b>Suite</b></p>"
+    assert passes(check, source, target)
+    assert fails(check, source, "<p><b>Suite</b></p>")
+
+
+def test_xmltags_reordering_preserves_implicit_html_parents() -> None:
+    check = checks.StandardChecker().xmltags
+    source = '<ul><li id="a"><b>x</b><li id="b">y</ul>'
+    assert passes(check, source, '<ul><li id="a"><b>z</b><li id="b">w</ul>')
+    assert fails(check, source, '<ul><li id="a">x<li id="b"><b>y</b></ul>')
+
+
 def test_xmltags_reordering_preserves_nesting() -> None:
     """Keep rejecting changed tag structure."""
     assert fails(

@@ -33,11 +33,33 @@ property_re = re.compile(
     rf"""\s({_name}+)\s*=\s*((\\?".*?\\?")|(\\?'.*?\\?'))""", re.DOTALL
 )
 
-# Only an unquoted > ends the tag. Keep later attributes in the same match.
-tag_re = re.compile(r"""<(?:[^<>"']|"[^"]*"|'[^']*')+>""")
+# Comments and CDATA have their own terminators. In ordinary tags, a quoted >
+# belongs to an attribute value.
+tag_re = re.compile(
+    r"""<!--.*?-->|<!\[CDATA\[.*?\]\]>|<(?:[^<>"']|"[^"]*"|'[^']*')+>""", re.DOTALL
+)
 
 TagProperty = tuple[str | None, str | None, str | None]
 _Tag = tuple[TagProperty, ...]
+
+_HTML_VOID_ELEMENTS = frozenset(
+    {
+        "area",
+        "base",
+        "br",
+        "col",
+        "embed",
+        "hr",
+        "img",
+        "input",
+        "link",
+        "meta",
+        "param",
+        "source",
+        "track",
+        "wbr",
+    }
+)
 
 
 def tagname(string: str) -> str:
@@ -80,6 +102,12 @@ def tagproperties(matches: list[str], ignore: list[TagProperty]) -> list[TagProp
     properties: list[TagProperty] = []
 
     for match in matches:
+        if match.startswith("<!--"):
+            properties.append(("!--", None, None))
+            continue
+        if match.startswith("<![CDATA["):
+            properties.append(("![CDATA[", None, None))
+            continue
         tag = tagname(match)
         properties += [(tag, None, None)]
         # Now we isolate the attribute pairs.
@@ -102,8 +130,8 @@ def match_reordered_tags(source: list[_Tag], target: list[_Tag]) -> bool:
     subtrees: dict[tuple[_Tag, tuple[int, ...]], int] = {}
 
     def signature(tags: list[_Tag]) -> tuple[int, ...] | None:
-        # Walk backwards so HTML void tags and unmatched openings can be
-        # treated as leaves while matching the surrounding opening and closing tags.
+        # Walk backwards to match closing tags while treating void elements
+        # and self-closing tags as leaves.
         nodes: list[int] = []
         closing_tags: list[tuple[str, int]] = []
         for tag in reversed(tags):
@@ -115,14 +143,20 @@ def match_reordered_tags(source: list[_Tag], target: list[_Tag]) -> bool:
                 _, start = closing_tags.pop()
                 children = nodes[start:]
                 del nodes[start:]
+            elif (
+                name not in {"", "!--", "![CDATA["}
+                and not name.endswith("/")
+                and name.lower() not in _HTML_VOID_ELEMENTS
+            ):
+                # An unmatched opening can be an implicit parent in HTML.
+                return None
 
             # Word order can change in translation. Sort siblings, keeping each
             # element's full name, attributes and descendants together.
             subtree = (tag, tuple(sorted(children)))
             nodes.append(subtrees.setdefault(subtree, len(subtrees)))
 
-        # A stray closing tag makes the structure ambiguous. In this case
-        # only an exact match of normalized tags is accepted.
+        # A stray closing tag also makes the structure ambiguous.
         if closing_tags:
             return None
         return tuple(sorted(nodes))

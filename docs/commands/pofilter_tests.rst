@@ -758,8 +758,10 @@ translated.
 
 The translation must preserve full element names, including namespace
 prefixes, and the same opening, closing and self-closing tags. Siblings can
-change places to follow the word order of the target language. Each element
-must keep its non-translatable attributes and its descendants.
+change places to follow the word order of the target language when the tag
+structure is unambiguous. If a non-void HTML element has an omitted end tag,
+the tags must stay in the same order. Each element must keep its
+non-translatable attributes and its descendants.
 The default checker ignores language metadata in ``xml:lang`` and ``xml-lang``.
 
 The check ignores tags or things that look like tags that cover the whole
