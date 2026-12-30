@@ -127,11 +127,13 @@ class TestCatkeysFile(test_base.TestTranslationStore):
 
     def test_checksum_escapes(self) -> None:
         """Tests that the checksum is calculated from the unescaped text."""
-        # https://github.com/haiku/haiku/blob/ef1afc3551f23a3d5ced7b8f0cced48cb61911b9/data/catalogs/apps/overlayimage/de.catkeys
-        content = r"""1	german	x-vnd.Haiku-OverlayImage	2139426213
-OverlayImage	System name		OverlayImage
-Enable \"Show replicants\" in Deskbar.\nDrag & drop an image.\nDrag the replicant to the Desktop.	Main view		\"Replikanten einblenden\" in Deskbar aktivieren.\nBilddatei über dem Fenster fallenlassen.\nReplikant auf den Desktop ziehen.
+        content = r"""1	german	x-vnd.Example-Escapes	2329910647
+Save	Main window		Speichern
+Open \"%name%\"?\nThe path is C:\\new\t(read-only)	Main window	Keep \"%name%\"	\"%name%\" öffnen?\nDer Pfad ist C:\\new\t(nur lesen)
 """.encode()
         store = self.StoreClass.parsestring(content)
-        assert store.units[1].source.startswith('Enable "Show replicants" in')
+        assert (
+            store.units[1].source == 'Open "%name%"?\nThe path is C:\\new\t(read-only)'
+        )
+        assert store.units[1].getnotes() == 'Keep "%name%"'
         assert bytes(store) == content
