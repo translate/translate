@@ -172,6 +172,19 @@ class TestConflictOptionParser:
         result = self.run_conflicts([file1, file2])
         assert sorted(result) == ["a.po", "as.po", "file.po", "hello.po"]
 
+    def test_grouping_long_punctuation_runs(self):
+        # Long leading/trailing punctuation must trim to the same key
+        # (and must not be copied character by character).
+        parser = make_parser()
+        parser.conflictmap = {
+            f"{'!' * 100_000}hello{'!' * 100_000}": [("one", None, "a.po")],
+            "hello": [("two", None, "b.po")],
+            "!!!": [("three", None, "c.po")],
+        }
+        grouped = parser.grouped_conflicts()
+        assert list(grouped) == ["hello"]
+        assert len(grouped["hello"]) == 2
+
     def test_grouped_reports_avoid_reserved_and_case_colliding_names(self):
         file1 = make_po_bytes([("CON", "one"), ("Foo", "three"), ("foo", "five")])
         file2 = make_po_bytes([("CON", "two"), ("Foo", "four"), ("foo", "six")])

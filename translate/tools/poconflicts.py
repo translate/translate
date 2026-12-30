@@ -197,12 +197,15 @@ class ConflictOptionParser(optrecurse.RecursiveOptionParser):
             # Whitespace split only: Z-A / N/A must not reduce to "a".
             words = []
             for word in source.split():
-                while word and not word[0].isalnum():
-                    word = word[1:]
-                while word and not word[-1].isalnum():
-                    word = word[:-1]
-                if word:
-                    words.append(word)
+                # Scan offsets and slice once: trimming char by char
+                # copies the word each time (quadratic on long runs).
+                start, end = 0, len(word)
+                while start < end and not word[start].isalnum():
+                    start += 1
+                while end > start and not word[end - 1].isalnum():
+                    end -= 1
+                if start < end:
+                    words.append(word[start:end])
             if words:
                 words.sort(key=len)
                 reducedmap.setdefault(words[-1], []).extend(translations)
