@@ -74,7 +74,7 @@ def it2prop(lines, encoding="cp1252"):
 
 
 def funny2prop(lines, itencoding="cp1252"):
-    hashstarts = len([line for line in lines if line.startswith("#")])
+    hashstarts = len([line for line in lines if line.startswith(b"#")])
     if hashstarts:
         yield from inc2prop(lines)
     else:
@@ -156,7 +156,7 @@ def ini2po(
 
 
 def main(argv=None) -> None:
-    lines = sys.stdin.readlines()
+    lines = sys.stdin.buffer.readlines()
     for line in funny2prop(lines):
         sys.stdout.write(line)
 
