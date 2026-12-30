@@ -23,6 +23,8 @@ See: https://docs.translatehouse.org/projects/translate-toolkit/en/latest/comman
 for examples and usage instructions.
 """
 
+from datetime import date, time
+
 from translate.convert import convert
 from translate.storage import po, toml
 
@@ -90,6 +92,24 @@ class po2toml:
             if template_unit_id in self.source_store.locationindex:
                 input_unit = self.source_store.locationindex[template_unit_id]
                 self.target_store.addunit(self.convert_unit(input_unit))
+
+        self._keep_dates(
+            self.template_store._original, self.TargetUnitClass.IdClass([])
+        )
+
+    def _keep_dates(self, data, unit_id) -> None:
+        """Copy the template's date and time values, which have no unit, to the output."""
+        if isinstance(data, dict):
+            for key, value in data.items():
+                self._keep_dates(value, unit_id.extend("key", key))
+        elif isinstance(data, list):
+            for index, value in enumerate(data):
+                self._keep_dates(value, unit_id.extend("index", index))
+        elif isinstance(data, (date, time)):
+            unit = self.TargetUnitClass()
+            unit.set_unitid(unit_id)
+            unit.target = data
+            self.target_store.addunit(unit)
 
     def run(self) -> int:
         """Run the conversion process, returning 1 if successful or 0 if skipped."""

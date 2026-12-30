@@ -1,3 +1,4 @@
+from datetime import UTC, date, datetime, time
 from io import BytesIO
 
 import pytest
@@ -63,6 +64,40 @@ msgstr "Profundamente anidado"
         assert toml_store.units[0].source == "Valor anidado"
         assert toml_store.units[1].getid() == "section.subsection.key2"
         assert toml_store.units[1].source == "Profundamente anidado"
+
+    def test_dates(self) -> None:
+        """Test that dates and times of the template are kept."""
+        template_source = """title = "Hello"
+date = 2026-01-02
+
+[event]
+name = "Party"
+start = 2026-01-02T10:00:00Z
+opens = 08:30:00
+
+[[posts]]
+date = 2026-01-03
+"""
+        po_source = """
+#: title
+msgid "Hello"
+msgstr "Ahoj"
+
+#: event.name
+msgid "Party"
+msgstr "Oslava"
+"""
+        toml_store = self.po2toml(po_source, template_source)
+        assert toml_store._original.unwrap() == {
+            "title": "Ahoj",
+            "date": date(2026, 1, 2),
+            "event": {
+                "name": "Oslava",
+                "start": datetime(2026, 1, 2, 10, tzinfo=UTC),
+                "opens": time(8, 30),
+            },
+            "posts": [{"date": date(2026, 1, 3)}],
+        }
 
     def test_template_required(self) -> None:
         """Test that template is required."""
