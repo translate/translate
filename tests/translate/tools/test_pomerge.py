@@ -272,6 +272,56 @@ msgstr "Ouvrir"
             assert archived.target == "Ouvrir"
             assert ("# Translator note" in template) == (comments == "yes")
 
+    @pytest.mark.parametrize("comments", ["yes", "no"])
+    def test_keep_missing_fuzzy_in_crlf_template(self, comments: str) -> None:
+        template = BytesIO(b'msgid "Open"\r\nmsgstr "Ouvrir"\r\n')
+        snippet = BytesIO(
+            b'# Translator note\n#, fuzzy, c-format\nmsgid "Old %s"\nmsgstr "Ancien %s"\n'
+        )
+        output = BytesIO()
+        assert pomerge.mergestore(
+            snippet,
+            output,
+            template,
+            mergefuzzy="yes",
+            mergecomments=comments,
+            keep_missing=True,
+        )
+        data = output.getvalue()
+        _, archived = pypo.pofile(data).units
+        assert archived.isobsolete()
+        assert archived.isfuzzy()
+        assert archived.source == "Old %s"
+        assert archived.target == "Ancien %s"
+        assert archived.hastypecomment("c-format") == (comments == "yes")
+        assert (b"# Translator note\r\n" in data) == (comments == "yes")
+        assert b"\n" not in data.replace(b"\r\n", b"")
+
+    @pytest.mark.parametrize("comments", ["yes", "no"])
+    @pytest.mark.parametrize("newline", [b"\n", b"\r\n"])
+    def test_keep_missing_preserves_kde_plural_source(
+        self, comments: str, newline: bytes
+    ) -> None:
+        template = BytesIO(b'msgid "Open"\nmsgstr "Ouvrir"\n'.replace(b"\n", newline))
+        snippet = (
+            b'msgid "file"\nmsgid_plural ""\n"_: context\\n"\n"files"\n'
+            b'msgstr[0] "fichier"\nmsgstr[1] "fichiers"\n'
+        )
+        output = BytesIO()
+        assert pomerge.mergestore(
+            BytesIO(snippet),
+            output,
+            template,
+            mergecomments=comments,
+            keep_missing=True,
+        )
+        original = pypo.pofile(snippet).units[0]
+        _, archived = pypo.pofile(output.getvalue()).units
+        assert archived.isobsolete()
+        assert archived.source == original.source
+        assert archived.msgid_pluralcomments == original.msgid_pluralcomments
+        assert archived.target.strings == ["fichier", "fichiers"]
+
     def test_keep_missing_when_only_obsolete_messages_remain(self) -> None:
         snippet = """msgid "Old"
 msgstr "Ancien"

@@ -754,7 +754,7 @@ class pounit(pocommon.pounit):
                     partstartline += 1
             else:
                 # All partcomments should start on a newline
-                partstr.append('""\n')
+                partstr.extend(('""', self.newline))
             # combine comments into one if more than one
             if len(partcomments) > 1:
                 combinedcomment = []

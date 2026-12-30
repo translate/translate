@@ -29,6 +29,7 @@ for examples and usage instructions.
 import logging
 
 from translate.convert import convert
+from translate.misc.quote import rstripeol
 from translate.storage import factory, pypo
 from translate.storage.poheader import poheader
 
@@ -60,13 +61,16 @@ def mergestores(
             ):
                 continue
             missing = store1.UnitClass(unit2.source)
-            # KDE embeds context in the msgid. merge() copies it along with
-            # comments, but it is part of the message ID even without them.
+            # KDE metadata embedded in the source must survive either comment policy.
             missing.setcontext(unit2.getpreviouscontext())
             if not mergecomments:
                 missing.msgidcomments = unit2.msgidcomments.copy()
+            missing.msgid_pluralcomments = unit2.msgid_pluralcomments.copy()
             missing.merge(unit2, overwrite=True, comments=mergecomments)
             missing.makeobsolete()
+            # Detached units use LF, including for comments kept on obsolete entries.
+            for comments in (missing.othercomments, missing.typecomments):
+                comments[:] = [rstripeol(line) + store1.newline for line in comments]
             obsolete[unit2.getid()] = missing
         elif unit1 is None:
             logger.error("The template does not contain the following unit:\n%s", unit2)
