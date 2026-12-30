@@ -24,6 +24,9 @@ See: https://docs.translatehouse.org/projects/translate-toolkit/en/latest/comman
 for examples and usage instructions.
 """
 
+import copy
+import os
+
 from translate.convert import convert
 from translate.misc.multistring import multistring
 from translate.search import match
@@ -320,6 +323,109 @@ def _do_poheaders(input_store, output_store, template_store) -> None:
         output_header.markfuzzy(template_header.isfuzzy())
 
 
+class POT2POOptionParser(convert.ConvertOptionParser):
+    """Option parser for pot2po supporting multi-language directory updates."""
+
+    def verifyoptions(self, options) -> None:
+        super().verifyoptions(options)
+        if not getattr(options, "multilang", False):
+            return
+        if options.input is None:
+            raise ValueError("cannot use stdin in multi-language mode")
+        if options.output is None:
+            raise ValueError("an output directory is required in multi-language mode")
+        if os.path.exists(options.output) and not os.path.isdir(options.output):
+            raise ValueError("output must be a directory in multi-language mode")
+        if options.template is not None and not os.path.isdir(options.template):
+            raise ValueError("template must be a directory in multi-language mode")
+        if options.template is None and not os.path.isdir(options.output):
+            raise ValueError(
+                "either template (-t) or an existing output directory (-o) "
+                "is required in multi-language mode"
+            )
+
+    def _dir_has_files_with_exts(
+        self, directory: str, valid_exts: set[str], options, prefix: str = ""
+    ) -> bool:
+        for root, dirs, files in os.walk(directory):
+            rel_root = os.path.relpath(root, directory)
+            rel_prefix = prefix if rel_root == "." else os.path.join(prefix, rel_root)
+            dirs[:] = [
+                d
+                for d in sorted(dirs)
+                if not self.isexcluded(options, os.path.join(rel_prefix, d))
+            ]
+            for filename in files:
+                rel_file = os.path.join(rel_prefix, filename)
+                if self.isexcluded(options, rel_file):
+                    continue
+                _base, ext = self.splitext(filename)
+                if ext in valid_exts:
+                    return True
+        return False
+
+    def _discover_language_dirs(self, options) -> list[str]:
+        base_dir = options.template if options.template is not None else options.output
+        if options.template is not None:
+            valid_exts = {ext for ext in self.templateformats if ext is not None}
+        else:
+            valid_exts = {
+                out_fmt
+                for (out_fmt, _) in self.outputoptions.values()
+                if out_fmt is not None
+            }
+        input_abs = (
+            os.path.abspath(options.input)
+            if isinstance(options.input, str) and os.path.isdir(options.input)
+            else None
+        )
+
+        lang_dirs: list[str] = []
+        for entry in sorted(os.listdir(base_dir)):
+            lang_path = os.path.join(base_dir, entry)
+            if not os.path.isdir(lang_path):
+                continue
+            if self.isexcluded(options, entry):
+                continue
+            if input_abs is not None and os.path.abspath(lang_path) == input_abs:
+                continue
+
+            lc_messages_rel = os.path.join(entry, "LC_MESSAGES")
+            lc_messages_path = os.path.join(lang_path, "LC_MESSAGES")
+            if os.path.isdir(lc_messages_path) and not self.isexcluded(
+                options, lc_messages_rel
+            ):
+                lang_dirs.append(lc_messages_rel)
+                continue
+
+            if self._dir_has_files_with_exts(
+                lang_path, valid_exts, options, prefix=entry
+            ):
+                lang_dirs.append(entry)
+
+        return lang_dirs
+
+    def recursiveprocess(self, options) -> None:
+        if not getattr(options, "multilang", False):
+            super().recursiveprocess(options)
+            return
+
+        lang_dirs = self._discover_language_dirs(options)
+        if not lang_dirs:
+            base_dir = (
+                options.template if options.template is not None else options.output
+            )
+            self.error(f"no language subdirectories found in {base_dir!r}")
+
+        for lang_dir in lang_dirs:
+            lang_options = copy.copy(options)
+            if options.template is not None:
+                lang_options.template = os.path.join(options.template, lang_dir)
+            lang_options.output = os.path.join(options.output, lang_dir)
+            os.makedirs(lang_options.output, exist_ok=True)
+            super().recursiveprocess(lang_options)
+
+
 def main(argv=None) -> None:
     formats = {
         "pot": ("po", convertpot),
@@ -335,7 +441,7 @@ def main(argv=None) -> None:
         "catkeys": ("catkeys", convertpot),
         ("catkeys", "catkeys"): ("catkeys", convertpot),
     }
-    parser = convert.ConvertOptionParser(
+    parser = POT2POOptionParser(
         formats,
         usepots=True,
         usetemplates=True,
@@ -371,6 +477,15 @@ def main(argv=None) -> None:
         help="Disable fuzzy matching",
     )
     parser.passthrough.append("fuzzymatching")
+
+    parser.add_option(
+        "",
+        "--multilang",
+        dest="multilang",
+        action="store_true",
+        default=False,
+        help="Update all language subdirectories in template/output directories",
+    )
 
     parser.add_po_max_line_length_option()
 
