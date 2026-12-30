@@ -87,6 +87,7 @@ class Xliff2Unit(XliffUnit):
     def copy(self) -> Self:
         """Copy the segment and its unit-level notes."""
         copied = super().copy()
+        copied.namespace = self.namespace
         unit_element = self.xmlelement.getparent()
         if unit_element is None:
             return copied
@@ -362,7 +363,13 @@ class Xliff2File(XliffFile[Xliff2Unit]):
         super().addunit(unit, new=False)
         if new:
             # TODO: merge units with same ID and different segment
-            self.body.append(unit.getunitelement())  # ty:ignore[missing-union-attribute]
+            unit_element = unit.getunitelement()
+            old_namespace = etree.QName(unit_element).namespace
+            if old_namespace and old_namespace != self.namespace:
+                # The segment is already remapped. Remap the rest of its unit.
+                for element in unit_element.iter(f"{{{old_namespace}}}*"):
+                    element.tag = self.namespaced(etree.QName(element).localname)
+            self.body.append(unit_element)  # ty:ignore[missing-union-attribute]
 
     def getsourcelanguage(self) -> str:
         """Get the source language for this file."""

@@ -7,6 +7,8 @@ from translate.storage import xliff2
 
 from . import test_base
 
+ALTERNATE_NAMESPACE = "urn:example:xliff"
+
 
 class TestXLIFF2Unit(test_base.TestTranslationUnit):
     UnitClass = xliff2.Xliff2Unit
@@ -718,10 +720,30 @@ class TestXLIFF2file(test_base.TestTranslationStore):
             '      <segment id="s1">\n',
         )
 
-    def test_copy_preserves_parsed_unit_notes(self) -> None:
+    @pytest.mark.parametrize(
+        "copy_unit",
+        [xliff2.Xliff2Unit.copy, xliff2.Xliff2Unit.buildfromunit],
+        ids=["copy", "buildfromunit"],
+    )
+    @pytest.mark.parametrize(
+        ("source_namespace", "destination_namespace"),
+        [
+            (xliff2.Xliff2File.namespace, xliff2.Xliff2File.namespace),
+            (ALTERNATE_NAMESPACE, ALTERNATE_NAMESPACE),
+            (ALTERNATE_NAMESPACE, xliff2.Xliff2File.namespace),
+            (xliff2.Xliff2File.namespace, ALTERNATE_NAMESPACE),
+        ],
+        ids=["default", "alternate", "to-default", "to-alternate"],
+    )
+    def test_copy_preserves_parsed_unit_notes(
+        self,
+        copy_unit: Callable[[xliff2.Xliff2Unit], xliff2.Xliff2Unit],
+        source_namespace: str,
+        destination_namespace: str,
+    ) -> None:
         """Keep shared notes and their attributes when exporting a copied segment."""
-        xliff2_content = b"""<?xml version="1.0" encoding="UTF-8"?>
-<xliff xmlns="urn:oasis:names:tc:xliff:document:2.0" version="2.0" srcLang="en">
+        xliff2_content = f"""<?xml version="1.0" encoding="UTF-8"?>
+<xliff xmlns="{source_namespace}" version="2.0" srcLang="en" trgLang="de">
   <file id="f1">
     <unit id="greeting">
       <notes>
@@ -732,21 +754,31 @@ class TestXLIFF2file(test_base.TestTranslationStore):
       </segment>
       <segment id="s2">
         <source>Welcome.</source>
+        <target>Willkommen.</target>
       </segment>
     </unit>
   </file>
 </xliff>
-"""
+""".encode()
         store = xliff2.Xliff2File.parsestring(xliff2_content)
-        copied = store.units[1].copy()
+        copied = copy_unit(store.units[1])
+        assert copied.source == "Welcome."
+        assert copied.target == "Willkommen."
+        assert copied.getnotes(origin="description") == "Shared note"
         copied.setid("copy::s2")
-        destination = xliff2.Xliff2File()
+        destination = xliff2.Xliff2File.parsestring(
+            f'<xliff xmlns="{destination_namespace}" version="2.0" srcLang="en" trgLang="de">'
+            '<file id="f1"/></xliff>'
+        )
         destination.addunit(copied)
 
         reparsed_store = xliff2.Xliff2File.parsestring(bytes(destination))
         assert len(reparsed_store.units) == 1
         reparsed = reparsed_store.units[0]
+        assert reparsed.getunitelement().tag == reparsed.namespaced("unit")
+        assert reparsed.getid() == "copy::s2"
         assert reparsed.source == "Welcome."
+        assert reparsed.target == "Willkommen."
         assert reparsed.getnotes(origin="description") == "Shared note"
         note = reparsed.getunitelement().find(
             f"{reparsed.namespaced('notes')}/{reparsed.namespaced('note')}"
@@ -790,6 +822,29 @@ class TestXLIFF2file(test_base.TestTranslationStore):
 </xliff>
 """
         )
+
+    def test_add_unit_with_note_in_alternate_namespace(self) -> None:
+        store = xliff2.Xliff2File.parsestring(
+            f'<xliff xmlns="{ALTERNATE_NAMESPACE}" version="2.0" srcLang="en">'
+            '<file id="f1"/></xliff>'
+        )
+        unit = self.StoreClass.UnitClass("source")
+        unit.addnote("Note")
+        store.addunit(unit)
+        unit.setid("new")
+
+        reparsed = xliff2.Xliff2File.parsestring(bytes(store))
+        assert len(reparsed.units) == 1
+        unit = reparsed.units[0]
+        assert unit.getid() == "new"
+        assert unit.source == "source"
+        assert unit.getnotes() == "Note"
+        unit_element = unit.getunitelement()
+        assert unit_element.tag == unit.namespaced("unit")
+        assert [child.tag for child in unit_element] == [
+            unit.namespaced("notes"),
+            unit.namespaced("segment"),
+        ]
 
     def test_notes_inside_segment(self) -> None:
         """Test notes that earlier versions wrote inside the segment."""
