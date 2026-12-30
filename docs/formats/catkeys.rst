@@ -37,6 +37,15 @@ The checksum is calculated by an algorithm that hashes the source, context and
 remark values of all units. The target text is not relevant for the checksum
 algorithm.
 
+.. _catkeys#escaping:
+
+Escaping
+========
+
+Backslashes, newlines, tabs and double quotes are written as ``\\``, ``\n``,
+``\t`` and ``\"``. They are unescaped when the file is read, so translators see
+and enter the plain text. The checksum is calculated from the unescaped text.
+
 .. _catkeys#links:
 
 Links

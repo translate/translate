@@ -1,3 +1,5 @@
+from pytest import mark
+
 from translate.storage import catkeys
 
 from . import test_base
@@ -26,6 +28,30 @@ class TestCatkeysUnit(test_base.TestTranslationUnit):
         """Wordfast does not like real newlines."""
         unit = self.UnitClass("One\nTwo")
         assert unit.metadata["source"] == "One\\nTwo"
+
+    @mark.parametrize(
+        ("text", "escaped"),
+        [
+            ("One\nTwo", r"One\nTwo"),
+            ("One\tTwo", r"One\tTwo"),
+            (r"C:\new", r"C:\\new"),
+            ("One\\\nTwo", r"One\\\nTwo"),
+            ('Say "hi"', r"Say \"hi\""),
+        ],
+    )
+    def test_escapes(self, text: str, escaped: str) -> None:
+        """Check that text is escaped and read back the way Haiku does it."""
+        unit = self.UnitClass(text)
+        unit.target = text
+        assert unit.metadata["source"] == unit.metadata["target"] == escaped
+        assert unit.source == unit.target == text
+
+    def test_unknown_escape(self) -> None:
+        """Haiku drops the backslash before characters that need no escaping."""
+        unit = self.UnitClass()
+        unit.metadata = {"source": r"\"One\"", "target": r"\«Un\»"}
+        assert unit.source == '"One"'
+        assert unit.target == "«Un»"
 
     def test_istranslated(self) -> None:
         unit = self.UnitClass()
@@ -83,3 +109,14 @@ class TestCatkeysFile(test_base.TestTranslationStore):
         # changing a source string should change the fingerprint
         unit1.source = "Auto(no longer default)"
         assert store._compute_fingerprint() != 2766737426
+
+    def test_checksum_escapes(self) -> None:
+        """Tests that the checksum is calculated from the unescaped text."""
+        # https://github.com/haiku/haiku/blob/ef1afc3551f23a3d5ced7b8f0cced48cb61911b9/data/catalogs/apps/overlayimage/de.catkeys
+        content = r"""1	german	x-vnd.Haiku-OverlayImage	2139426213
+OverlayImage	System name		OverlayImage
+Enable \"Show replicants\" in Deskbar.\nDrag & drop an image.\nDrag the replicant to the Desktop.	Main view		\"Replikanten einblenden\" in Deskbar aktivieren.\nBilddatei über dem Fenster fallenlassen.\nReplikant auf den Desktop ziehen.
+""".encode()
+        store = self.StoreClass.parsestring(content)
+        assert store.units[1].source.startswith('Enable "Show replicants" in')
+        assert bytes(store) == content
