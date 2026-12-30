@@ -70,7 +70,8 @@ FIELDNAMES_HEADER_DEFAULTS = {
 }
 """Default or minimum header entries for a catkeys file"""
 
-# Haiku writes the first four, see escapeQuotedChars() in PlainTextCatalog.cpp
+# Haiku writes the first four, see escapeQuotedChars() in PlainTextCatalog.cpp.
+# The csv module cannot write an unescaped carriage return.
 _escape_table = str.maketrans(
     {"\\": r"\\", "\n": r"\n", "\t": r"\t", '"': r"\"", "\r": r"\r"}
 )
@@ -92,12 +93,17 @@ def _escape(string):
     return string
 
 
+def _unescape_match(match):
+    if match[1]:
+        # Every \xNN is a byte, so several of them can form one character
+        return bytes.fromhex(match[1].replace("\\x", "")).decode("utf-8", "replace")
+    # Like Haiku, drop the backslash before any other character
+    return _unescape_map.get(match[2], match[2])
+
+
 def _unescape(string):
-    """Like Haiku, drop the backslash before any other character."""
     if string and "\\" in string:
-        string = re.sub(
-            r"\\(.?)", lambda match: _unescape_map.get(match[1], match[1]), string
-        )
+        string = re.sub(r"((?:\\x[0-9a-fA-F]{2})+)|\\(.?)", _unescape_match, string)
     return string
 
 

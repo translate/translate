@@ -46,6 +46,21 @@ class TestCatkeysUnit(test_base.TestTranslationUnit):
         assert unit.metadata["source"] == unit.metadata["target"] == escaped
         assert unit.source == unit.target == text
 
+    @mark.parametrize(
+        ("escaped", "text"),
+        [
+            (r"\x41\x42C", "ABC"),
+            (r"One\xe2\x80\xa6", "One…"),
+            (r"C:\\x41", r"C:\x41"),
+            (r"One\rTwo", "One\rTwo"),
+        ],
+    )
+    def test_unescape(self, escaped: str, text: str) -> None:
+        """Check escapes that Haiku reads, but does not write."""
+        unit = self.UnitClass()
+        unit.metadata = {"source": escaped}
+        assert unit.source == text
+
     def test_unknown_escape(self) -> None:
         """Haiku drops the backslash before characters that need no escaping."""
         unit = self.UnitClass()

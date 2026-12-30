@@ -46,6 +46,9 @@ Backslashes, newlines, tabs and double quotes are written as ``\\``, ``\n``,
 ``\t`` and ``\"``. They are unescaped when the file is read, so translators see
 and enter the plain text. The checksum is calculated from the unescaped text.
 
+Like Haiku, the toolkit also reads ``\a``, ``\b``, ``\f``, ``\r``, ``\v`` and
+hexadecimal bytes such as ``\x41``.
+
 .. _catkeys#links:
 
 Links
