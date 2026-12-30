@@ -1,5 +1,7 @@
 from io import BytesIO
 
+from pytest import mark
+
 from translate.convert import po2prop
 from translate.storage import po
 
@@ -190,6 +192,19 @@ prop.accesskey=V
 """
         propfile = self.merge2prop(proptemplate, posource, personality="mozilla")
         print(propfile)
+        assert propfile == propexpected
+
+    @mark.parametrize("personality", ["java", "java-utf8"])
+    def test_java_leading_space(self, personality: str) -> None:
+        """Check that a leading space in a translation is escaped."""
+        posource = """#: prop
+msgctxt ""
+msgid " value"
+msgstr " translation"
+"""
+        proptemplate = "prop=\\ value\n"
+        propexpected = "prop=\\ translation\n"
+        propfile = self.merge2prop(proptemplate, posource, personality)
         assert propfile == propexpected
 
     def test_mozilla_margin_whitespace(self) -> None:

@@ -402,10 +402,8 @@ def javapropertiesencode(source: str, encoding: str | None = None) -> str:
         # For other encodings, try the full string first for performance
         try:
             source.encode(encoding)
-            # All characters are valid, use a function that always returns True
-
-            def is_valid_char(charnum: int) -> bool | None:
-                return True
+            # All characters are valid, only control characters need escaping
+            return "".join(output) + java_utf8_properties_encode(source)
         except (UnicodeEncodeError, LookupError):
             # Some characters can't be encoded, need per-character check
             def is_valid_char(charnum: int) -> bool | None:
@@ -450,9 +448,7 @@ def java_utf8_properties_encode(source: str) -> str:
 def xwiki_properties_encode(source: str, encoding: str | None) -> str:
     if re.search(r"\{[0-9]+\}", source):
         source = source.replace("'", "''")
-    if encoding == "utf-8":
-        return java_utf8_properties_encode(source)
-    return javapropertiesencode(source)
+    return javapropertiesencode(source, "utf-8" if encoding == "utf-8" else None)
 
 
 def escapespace(char: str) -> str:
