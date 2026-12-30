@@ -1,6 +1,16 @@
+from pathlib import Path
+
+from lxml import etree
+
 from translate.convert import po2xliff, xliff2po
-from translate.misc.xml_helpers import XML_NS, getText
+from translate.misc.xml_helpers import XML_NS, getText, parse_xml_file
 from translate.storage import po, poxliff
+
+XLIFF_1_1_SCHEMA = etree.XMLSchema(
+    parse_xml_file(
+        Path(__file__).parents[2] / "xliff_conformance" / "xliff-core-1.1.xsd"
+    )
+)
 
 
 class TestPO2XLIFF:
@@ -534,3 +544,24 @@ msgstr "Translated"
         assert xliff.units[0].source == "Real source"
         node = xliff.units[0].xmlelement
         assert self.getcontexttuples(node, xliff.namespace) == []
+
+    def test_alt_trans_follows_context_groups(self) -> None:
+        """alt-trans comes after every context group, as the schema requires."""
+        minipo = r"""#, fuzzy
+#: src/main.c:42
+#| msgctxt "old button"
+#| msgid "too many arguments"
+msgctxt "button"
+msgid "too few arguments"
+msgstr "trop d arguments"
+"""
+        xliff = self.po2xliff(minipo)
+        children = [etree.QName(child).localname for child in xliff.units[0].xmlelement]
+        assert children == [
+            "source",
+            "target",
+            "context-group",
+            "context-group",
+            "alt-trans",
+        ]
+        assert XLIFF_1_1_SCHEMA.validate(etree.fromstring(bytes(xliff)))

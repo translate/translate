@@ -69,9 +69,6 @@ class po2xliff:
             else:
                 unit.markapproved(False)
 
-            for alternative in inputunit.getalttrans():
-                self.addalttrans(unit, alternative)
-
             # Handle #: location comments
             for location in inputunit.getlocations():
                 unit.createcontextgroup(
@@ -103,6 +100,13 @@ class po2xliff:
                 "po-entry", [("x-po-trancomment", comment)], purpose="information"
             )
             unit.addnote(comment, origin="po-translator")
+
+        # Handle the previous msgid and msgctxt last: the XLIFF 1.1 schema
+        # puts alt-trans after every context-group and note, so the
+        # alternatives cannot be written before the groups above.
+        if not inputunit.isheader():
+            for alternative in inputunit.getalttrans():
+                self.addalttrans(unit, alternative)
 
         return unit
 
