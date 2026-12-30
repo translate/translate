@@ -21,12 +21,58 @@
 
 from io import BytesIO
 
+import pytest
+
 from translate.convert import resx2po
 from translate.storage import po, resx
 from translate.storage.poheader import poheader
 
 from ..storage.test_base import headerless_len
 from . import test_convert
+
+
+@pytest.mark.parametrize(
+    ("monolingual", "expected_ids"),
+    [(False, ("Insert card", "Remove card")), (True, ("InsertCard", "RemoveCard"))],
+)
+def test_with_template(monolingual: bool, expected_ids: tuple[str, str]) -> None:
+    """Use template keys or values and leave missing translations empty."""
+    template = BytesIO(
+        b"""<root>
+        <data name="InsertCard"><value>Insert card</value></data>
+        <data name="RemoveCard"><value>Remove card</value></data>
+        </root>"""
+    )
+    translation = BytesIO(
+        b'<root><data name="InsertCard"><value>Inserire tessera</value></data></root>'
+    )
+    output = BytesIO()
+    resx2po.convert_resx(translation, output, template, monolingual=monolingual)
+    result = po.pofile.parsestring(output.getvalue())
+
+    assert [(unit.source, unit.target) for unit in result.units[1:]] == [
+        (expected_ids[0], "Inserire tessera"),
+        (expected_ids[1], ""),
+    ]
+
+
+@pytest.mark.parametrize("pot", [False, True])
+def test_monolingual_empty_name(pot: bool, caplog: pytest.LogCaptureFixture) -> None:
+    """Skip empty template keys before looking up translations."""
+    data = b"""<root>
+    <data name=""><value>Unnamed</value></data>
+    <data name="Save"><value>Save changes</value></data>
+    </root>"""
+    output = BytesIO()
+    resx2po.convert_resx(
+        BytesIO(data), output, BytesIO(data), pot=pot, monolingual=True
+    )
+    result = po.pofile.parsestring(output.getvalue())
+
+    assert [(unit.source, unit.target) for unit in result.units[1:]] == [
+        ("Save", "" if pot else "Save changes"),
+    ]
+    assert "Error converting" not in caplog.text
 
 
 class TestRESX2PO:
@@ -201,6 +247,7 @@ class TestRESX2POCommand(test_convert.TestConvertCommand, TestRESX2PO):
         "--duplicates",
         "-t TEMPLATE, --template=TEMPLATE",
         "--filter",
+        "--monolingual",
     ]
 
     @staticmethod
@@ -229,6 +276,45 @@ class TestRESX2POCommand(test_convert.TestConvertCommand, TestRESX2PO):
 
         assert po_element.source == "A simple string"
         assert po_element.target == ""
+
+    @pytest.mark.parametrize("duplicates", ["merge", "msgctxt"])
+    def test_monolingual(self, duplicates: str) -> None:
+        """Keep distinct resource names even when the values are identical."""
+        self.create_testfile(
+            "strings.resx",
+            self.XMLskeleton
+            % """<data name="Menu+Open"><value>Open</value>
+            <comment>File menu [Translator Comment: Verb]</comment></data>
+            <data name="ButtonOpen"><value>Open</value></data>
+            <data name="Close"><value /></data>""",
+        )
+        self.run_command(
+            "strings.resx", "strings.po", monolingual=True, duplicates=duplicates
+        )
+        result = po.pofile.parsestring(self.read_testfile("strings.po"))
+
+        assert [(unit.source, unit.target) for unit in result.units[1:]] == [
+            ("Menu+Open", "Open"),
+            ("ButtonOpen", "Open"),
+            ("Close", ""),
+        ]
+        assert result.units[1].getlocations() == ["Menu+Open"]
+        assert result.units[1].getnotes("developer") == "File menu"
+        assert result.units[1].getnotes("translator") == "Verb"
+
+    def test_monolingual_pot(self) -> None:
+        """Use resource names as msgids and leave template translations empty."""
+        self.create_testfile(
+            "strings.resx",
+            self.XMLskeleton
+            % '<data name="InsertCard"><value>Insert card</value></data>',
+        )
+        self.run_command("strings.resx", "strings.pot", monolingual=True, pot=True)
+        result = po.pofile.parsestring(self.read_testfile("strings.pot"))
+        unit = self.single_element(result)
+
+        assert unit.source == "InsertCard"
+        assert unit.target == ""
 
     def test_simple_po(self) -> None:
         """Tests the simplest possible conversion to a po file."""

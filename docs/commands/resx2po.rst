@@ -43,6 +43,7 @@ Options (resx2po):
 -P, --pot    output PO Templates (.pot) rather than PO files (.po)
 --filter=FILTER       leaves to extract e.g. 'name,desc': (default: extract
                         everything)
+--monolingual         use resource names as msgids and resource values as msgstrs
 --duplicates=DUPLICATESTYLE
                         what to do with duplicate strings (identical source
                         text): merge, msgctxt (default: 'msgctxt')
@@ -105,3 +106,19 @@ translated .resx files in ``zu/``.
 
 To update your translations simply redo the POT creation step and make use of
 :doc:`pot2po` to bring your translation up-to-date.
+
+Monolingual PO files
+--------------------
+
+By default, :command:`resx2po` uses the source text as the ``msgid``. To keep
+the same ``msgid`` across languages, convert each file with :opt:`--monolingual`.
+
+.. code-block:: console
+
+   $ resx2po --monolingual Strings.resx en.po
+   $ resx2po --monolingual Strings.it.resx it.po
+
+For a resource named ``InsertCard``, both files use ``InsertCard`` as the
+``msgid``. Each ``msgstr`` contains the value from the corresponding .resx file.
+With :opt:`-t`, the template supplies the resource names and missing translations
+stay empty. With :opt:`-P`, all translations stay empty.

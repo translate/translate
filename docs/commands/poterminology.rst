@@ -5,6 +5,8 @@ poterminology
 *************
 
 poterminology takes Gettext PO/POT files and extracts potential terminology.
+It ignores obsolete and fuzzy entries so that outdated translations do not
+influence term frequencies or suggested translations.
 
 This is useful as a first step before translating a new project (or an existing
 project into a new target language) as it allows you to define key terminology
