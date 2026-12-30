@@ -56,7 +56,6 @@ them from the source file.
 .. _properties#whitespace:
 
 Whitespace in front of a value
-==============================
 
 As in Java's ``Properties.load()``, only space, tab and form feed are skipped in
 front of a value. Other Unicode whitespace, such as a no-break space, belongs to
@@ -75,6 +74,19 @@ one lost it when the file was read back.
 The Apple ``.strings`` dialects are the exception: they strip every whitespace
 character in front of a value, as they always have, and Joomla files strip both
 ends of the value.
+.. _properties#leading_space:
+
+Leading spaces
+
+Java skips whitespace between the delimiter and the value, so a value starting
+with a space is written with a backslash before it:
+
+.. code-block:: properties
+
+  # value " Files"
+  key=\ Files
+
+Mozilla files use ``\u0020`` instead, for both leading and trailing spaces.
 
 .. _properties#not_implemented:
 
