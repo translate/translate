@@ -53,6 +53,21 @@ keys are used as PO locations by :doc:`/commands/prop2po`, so for such entries
 PO files extracted with an older version have different locations; regenerate
 them from the source file.
 
+.. _properties#leading_space:
+
+Leading spaces
+==============
+
+Java skips whitespace between the delimiter and the value, so a value starting
+with a space is written with a backslash before it:
+
+.. code-block:: properties
+
+  # value " Files"
+  key=\ Files
+
+Mozilla files use ``\u0020`` instead, for both leading and trailing spaces.
+
 .. _properties#not_implemented:
 
 Not implemented

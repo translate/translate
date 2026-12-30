@@ -271,9 +271,7 @@ class Dialect:
         """Encode the string."""
         # FIXME: dialects are a bad idea, not possible for subclasses
         # to override key methods
-        if encoding not in {"utf-8", "utf-16"}:
-            return javapropertiesencode(string or "", encoding)
-        return java_utf8_properties_encode(string or "")
+        return javapropertiesencode(string or "", encoding)
 
     @staticmethod
     def decode(string: str) -> str:
@@ -403,7 +401,7 @@ class DialectJavaUtf8(DialectJava):
 
     @staticmethod
     def encode(string, encoding=None):
-        return java_utf8_properties_encode(string or "")
+        return javapropertiesencode(string or "", "utf-8")
 
 
 @register_dialect
@@ -414,7 +412,7 @@ class DialectJavaUtf16(DialectJava):
 
     @staticmethod
     def encode(string, encoding=None):
-        return java_utf8_properties_encode(string or "")
+        return javapropertiesencode(string or "", "utf-16")
 
 
 @register_dialect
@@ -512,9 +510,8 @@ class DialectGwt(DialectJavaUtf8):
     @classmethod
     def encode(cls, string, encoding=None):
         if encoding not in {"utf-8", "utf-16"}:
-            result = javapropertiesencode(string or "")
-        else:
-            result = java_utf8_properties_encode(string or "")
+            encoding = None
+        result = javapropertiesencode(string or "", encoding)
         return result.replace("'", "''")
 
     @classmethod
@@ -650,8 +647,9 @@ class DialectStrings(Dialect):
     def value_strip(cls, value: str) -> str:
         """Strip unneeded characters from the value."""
         newvalue = value.rstrip().rstrip(";").rstrip('"')
-        # If string now ends in \ we put back the char that was escaped
-        if newvalue[-1:] == "\\":
+        # If string now ends in an odd number of \ we put back the char that was
+        # escaped, an even number is backslashes escaping each other
+        if is_line_continuation(newvalue):
             newvalue += value[len(newvalue) : len(newvalue) + 1]
         ret = newvalue.lstrip().lstrip('"')
         return ret.replace('\\"', '"')

@@ -37,6 +37,9 @@ Following JSON dialects are supported
 * i18next v3 & v4
   In v3, a key and its ``_plural`` counterpart form one translation unit in
   either order. A lone ``_plural`` key remains a separate string.
+  When the number of forms stays the same, v3 preserves the original plural
+  suffixes even when a key is renamed, the locale is unknown, or its CLDR
+  plural rules differ.
 * Web Extension i18n
 * `go-i18n v1 & v2 <https://github.com/nicksnyder/go-i18n>`_
   V1 translation objects preserve explicit plural identifiers and empty forms. Use ``unit.plural_forms`` to edit them by name.
@@ -44,6 +47,7 @@ Following JSON dialects are supported
   Plural selectors expose their category cases through ``plural_forms``.
   Named edits retain the selector argument and existing case metadata.
 * `ARB <https://github.com/google/app-resource-bundle/wiki/ApplicationResourceBundleSpecification>`_
+  Use ``unit.removenotes()`` to remove the description of a message while keeping its placeholders and other metadata.
 * `FormatJS <https://formatjs.io/docs/getting-started/message-extraction/>`_
 * `RESJSON <https://docs.rws.com/en-US/sdl-passolo-help-785448/add-in-for-javascript-object-notation-json-file-format-types-410873>`_ (JavaScript Resource File)
 
