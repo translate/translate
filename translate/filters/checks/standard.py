@@ -20,6 +20,7 @@
 """The standard set of checks for (source, target) translation pairs."""
 
 import re
+from itertools import pairwise
 
 from translate.filters import decoration, helpers, prefilters, spelling
 from translate.filters.checks.checker import TranslationChecker
@@ -1117,25 +1118,26 @@ class StandardChecker(TranslationChecker):
 
         Words that have been repeated in a translation will be highlighted with
         this test e.g. "the the", "a a". These are generally typos that need
-        correcting. Some languages may have valid repeated words in their
-        structure, in that case either ignore those instances or switch this
-        test off.
+        correcting. Words that are also repeated in the original are ignored.
+        Some languages may have valid repeated words in their structure, in
+        that case either ignore those instances or switch this test off.
         """
-        lastword = ""
-        without_newlines = "\n".join(str2.split("\n"))
-        words = (
-            self.filteraccelerators(
-                self.removevariables(self.filterxml(without_newlines))
-            )
-            .replace(".", "")
-            .lower()
-            .split()
-        )
 
-        for word in words:
-            if word == lastword and word not in self.config.lang.validdoublewords:
+        # Not a method, as every method of a checker is run as a check.
+        def repeatedwords(text: str) -> list[str]:
+            words = (
+                self.filteraccelerators(self.removevariables(self.filterxml(text)))
+                .replace(".", "")
+                .lower()
+                .split()
+            )
+            return [word for last, word in pairwise(words) if word == last]
+
+        ignoredwords = {*self.config.lang.validdoublewords, *repeatedwords(str1)}
+
+        for word in repeatedwords(str2):
+            if word not in ignoredwords:
                 raise FilterFailure(f"The word '{word}' is repeated")
-            lastword = word
 
         return True
 
