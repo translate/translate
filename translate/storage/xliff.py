@@ -519,7 +519,7 @@ class Xliff1Unit(XliffUnit):
             group.set("purpose", purpose)
         for type, text in contexts:
             context = etree.SubElement(group, self.namespaced("context"))
-            context.text = text
+            safely_set_text(context, text)
             context.set("context-type", type)
 
     def getcontextgroups(self, name):

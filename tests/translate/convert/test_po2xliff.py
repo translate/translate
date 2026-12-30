@@ -565,3 +565,16 @@ msgstr "trop d arguments"
             "alt-trans",
         ]
         assert XLIFF_1_1_SCHEMA.validate(etree.fromstring(bytes(xliff)))
+
+    def test_control_character_in_msgctxt(self) -> None:
+        """A control character in msgctxt is dropped instead of failing the conversion."""
+        minipo = r"""msgctxt "section\vname"
+msgid "Section"
+msgstr "Deel"
+"""
+        xliff = self.po2xliff(minipo)
+        node = xliff.units[0].xmlelement
+        assert self.getcontexttuples(node, xliff.namespace) == [
+            ("x-po-msgctxt", "sectionname")
+        ]
+        assert XLIFF_1_1_SCHEMA.validate(etree.fromstring(bytes(xliff)))
