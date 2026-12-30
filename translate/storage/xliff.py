@@ -160,6 +160,45 @@ class Xliff1Unit(XliffUnit):
                         )
         return super().getcontext()
 
+    def setcontext(self, context: str) -> None:
+        """Stores the msgctxt in this unit's context groups."""
+        element = getattr(self, "xmlelement", None)
+        if element is None:
+            super().setcontext(context)
+            return
+        group = contextnode = None
+        for candidate in element.findall(self.namespaced("context-group")):
+            for node in candidate.findall(self.namespaced("context")):
+                if node.get("context-type") == "x-po-msgctxt":
+                    group, contextnode = candidate, node
+                    break
+            if group is not None:
+                break
+        if context:
+            if contextnode is None:
+                self.createcontextgroup(
+                    "po-msgctxt", [("x-po-msgctxt", context)], purpose="information"
+                )
+                # The schema wants context groups before any alt-trans, which
+                # createcontextgroup() cannot place itself.
+                alttrans = element.find(self.namespaced("alt-trans"))
+                if alttrans is not None:
+                    created = next(
+                        group
+                        for group in element.findall(self.namespaced("context-group"))
+                        if any(
+                            node.get("context-type") == "x-po-msgctxt"
+                            for node in group.findall(self.namespaced("context"))
+                        )
+                    )
+                    element.remove(created)
+                    alttrans.addprevious(created)
+            else:
+                safely_set_text(contextnode, context)
+        elif group is not None:
+            element.remove(group)
+        super().setcontext(context)
+
     def getalttrans(self, origin=None):
         """
         Returns <alt-trans> for the given origin as a list of units. No
