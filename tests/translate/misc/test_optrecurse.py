@@ -11,8 +11,7 @@ import pytest
 from translate.convert import convert
 from translate.filters import pofilter
 from translate.misc import optrecurse
-from translate.tools import pocompile
-from translate.tools import pogrep, poterminology
+from translate.tools import pocompile, pogrep, poterminology
 
 BROKEN_PO = 'msgid "a"\nmsgstr "b"\n\nnot a po line\n'
 
