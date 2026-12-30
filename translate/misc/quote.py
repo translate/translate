@@ -597,7 +597,7 @@ def propertiesdecode(source: str) -> str:
                     s = low.end()
             output.append(unichr2(x))
         elif c == "N":
-            if source[s] != "{":
+            if s >= end or source[s] != "{":
                 logger.warning("Invalid named unicode escape: no { after \\N")
                 output.append(f"\\{c}")
                 continue
@@ -611,7 +611,11 @@ def propertiesdecode(source: str) -> str:
             import unicodedata  # ruff:ignore[import-outside-top-level]
 
             name = source[s:e]
-            output.append(unicodedata.lookup(name))
+            try:
+                output.append(unicodedata.lookup(name))
+            except KeyError:
+                logger.warning("Invalid named unicode escape: unknown name %r", name)
+                output.append(f"\\N{{{name}}}")
             s = e + 1
         else:
             output.append(c)  # Drop any \ that we don't specifically handle
