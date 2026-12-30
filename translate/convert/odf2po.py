@@ -22,6 +22,7 @@ from io import BytesIO
 
 from translate.convert import convert
 from translate.storage import factory, po
+from translate.storage.extraction_limits import ExtractionBudget
 from translate.storage.odf_io import open_odf
 from translate.storage.odf_shared import (
     ODF_INPUT_EXTENSIONS,
@@ -36,14 +37,16 @@ from translate.storage.xml_extract.extract import (
 )
 
 
-def convertodf(inputfile, outputfile, templates) -> bool:
+def convertodf(
+    inputfile, outputfile, templates, *, budget: ExtractionBudget | None = None
+) -> bool:
     """Convert an ODF package to PO."""
     store = factory.getobject(outputfile)
     if not isinstance(store, po.pofile):
         raise TypeError("ODF extraction requires a PO output store")
     id_maker = IdMaker()
 
-    for filename, data in open_odf(inputfile).items():
+    for filename, data in open_odf(inputfile, budget=budget).items():
         parse_state = ParseState(no_translate_content_elements, inline_elements)
         build_store(
             BytesIO(data),
@@ -51,6 +54,7 @@ def convertodf(inputfile, outputfile, templates) -> bool:
             parse_state,
             store_adder=make_postore_adder(store, id_maker, filename),
             collect_ids=False,
+            budget=budget,
         )
 
     store.removeduplicates("msgctxt")

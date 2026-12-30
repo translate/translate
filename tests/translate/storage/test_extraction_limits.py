@@ -8,15 +8,22 @@ from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from io import BytesIO, StringIO
 from pathlib import Path
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 import pytest
 
+from translate.convert import po2idml, xliff2odf
+from translate.misc import zipfile_helpers
 from translate.storage import factory, flatxml, jsonl10n, po
 from translate.storage.base import ParseError, limit_parsed_units
 from translate.storage.extraction_limits import ExtractionBudget
-from translate.storage.idml import INLINE_ELEMENTS, NO_TRANSLATE_ELEMENTS, open_idml
-from translate.storage.odf_io import open_odf
+from translate.storage.idml import (
+    INLINE_ELEMENTS,
+    NO_TRANSLATE_ELEMENTS,
+    copy_idml,
+    open_idml,
+)
+from translate.storage.odf_io import copy_odf, open_odf
 from translate.storage.odf_shared import inline_elements, no_translate_content_elements
 from translate.storage.xliff import Xliff1File
 from translate.storage.xml_extract.extract import (
@@ -239,3 +246,113 @@ def test_json_text_reads_probe_one_character_at_the_byte_limit() -> None:
         jsonl10n.JsonFile(stream)
     assert stream.closed
     assert requests[-1] == 1
+
+
+@pytest.mark.parametrize(
+    ("member", "opener", "copier"),
+    [
+        ("Stories/Story.xml", open_idml, copy_idml),
+        ("content.xml", open_odf, copy_odf),
+    ],
+)
+def test_whole_package_limits(tmp_path, member, opener, copier) -> None:
+    source = tmp_path / "package.zip"
+    xml = b"<document/>"
+    with ZipFile(source, "w", ZIP_DEFLATED) as archive:
+        archive.writestr(member, xml)
+        archive.writestr("assets/", b"")
+        for index in range(50):
+            archive.writestr(f"assets/{index}", b"x")
+
+    for budget, message in (
+        (ExtractionBudget(max_archive_members=51), "51 member limit"),
+        (ExtractionBudget(max_archive_bytes=len(xml) + 49), "byte limit"),
+    ):
+        with pytest.raises(ParseError, match=message):
+            opener(source, budget=budget)
+        with (
+            ZipFile(source) as archive,
+            ZipFile(BytesIO(), "w") as output,
+            pytest.raises(ParseError, match=message),
+        ):
+            copier(archive, output, {member}, budget=budget)
+        assert not output.infolist()
+
+    budget = ExtractionBudget(max_archive_members=52, max_archive_bytes=len(xml) + 50)
+    assert opener(source, budget=budget) == {member: xml}
+    with ZipFile(source) as archive, ZipFile(BytesIO(), "w") as output:
+        copier(archive, output, {member}, budget=budget)
+        assert len(output.infolist()) == 51
+
+
+@pytest.mark.parametrize("copier", [copy_idml, copy_odf])
+@pytest.mark.parametrize("method", [ZIP_STORED, ZIP_DEFLATED])
+def test_package_copy_checks_actual_bytes(copier, method) -> None:
+    source = BytesIO()
+    with ZipFile(source, "w", method) as archive:
+        archive.writestr("first", b"abc")
+        archive.writestr("second", b"hidden")
+
+    with ZipFile(source) as archive, ZipFile(BytesIO(), "w") as output:
+        info = archive.getinfo("second")
+        info.file_size = 0
+        info.CRC = 0
+        with pytest.raises(ParseError, match="3 byte limit"):
+            copier(archive, output, set(), budget=ExtractionBudget(max_archive_bytes=3))
+        assert output.namelist() == ["first"]
+
+
+@pytest.mark.parametrize("member", ["Stories/Story.xml", "content.xml"])
+def test_package_conversion_budget(tmp_path, monkeypatch, member) -> None:
+    source = tmp_path / "template.zip"
+    target = tmp_path / "output.zip"
+    xml = b'<office:document xmlns:office="urn:test"/>'
+    with ZipFile(source, "w", ZIP_DEFLATED) as archive:
+        archive.comment = b"package"
+        archive.writestr(member, xml)
+        asset = ZipInfo("asset", (2020, 1, 2, 3, 4, 6))
+        asset.comment = b"asset"
+        asset.external_attr = 0o644 << 16
+        asset.extra = b"\xfe\xca\x00\x00"
+        archive.writestr(asset, b"data")
+        mimetype = ZipInfo("mimetype")
+        mimetype.extra = asset.extra
+        archive.writestr(mimetype, b"type", compress_type=ZIP_DEFLATED)
+
+    monkeypatch.setattr(zipfile_helpers, "MAX_ARCHIVE_TOTAL_SIZE", 1)
+    small = ExtractionBudget(max_archive_bytes=len(xml) + 7)
+    budget = ExtractionBudget(max_archive_bytes=len(xml) + 8, max_archive_members=3)
+    if member == "content.xml":
+        with pytest.raises(ParseError, match="byte limit"):
+            xliff2odf.translate_odf(source, po.pofile(), budget=small)
+        trees = xliff2odf.translate_odf(source, po.pofile(), budget=budget)
+        with pytest.raises(ParseError, match="byte limit"):
+            xliff2odf.write_odf(source, target, trees, budget=small)
+        assert not target.exists()
+        xliff2odf.write_odf(source, target, trees, budget=budget)
+    else:
+        with pytest.raises(ParseError, match="byte limit"):
+            po2idml.translate_idml(source, po.pofile(), [member], budget=small)
+        trees = po2idml.translate_idml(source, po.pofile(), [member], budget=budget)
+        with ZipFile(source) as template:
+            with pytest.raises(ParseError, match="byte limit"):
+                po2idml.write_idml(template, target, trees, budget=small)
+            assert not target.exists()
+            po2idml.write_idml(template, target, trees, budget=budget)
+
+    with ZipFile(target) as output:
+        assert output.comment == b"package"
+        assert output.read("asset") == b"data"
+        copied = output.getinfo("asset")
+        assert copied.date_time == asset.date_time
+        assert copied.external_attr == asset.external_attr
+        assert copied.comment == asset.comment
+        assert copied.extra == asset.extra
+        assert copied.compress_type == asset.compress_type
+        assert output.read(member).startswith(b"<?xml")
+        assert output.getinfo(member).compress_type == ZIP_DEFLATED
+        assert output.read("mimetype") == b"type"
+        if member == "content.xml":
+            assert output.namelist()[0] == "mimetype"
+            assert output.getinfo("mimetype").compress_type == ZIP_STORED
+            assert output.getinfo("mimetype").extra == b""

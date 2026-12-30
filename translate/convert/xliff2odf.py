@@ -30,6 +30,7 @@ from lxml import etree
 from translate.convert import convert
 from translate.misc.xml_helpers import parse_xml_file
 from translate.storage import factory, xliff
+from translate.storage.extraction_limits import ExtractionBudget
 from translate.storage.odf_io import ODFPackage, open_odf
 from translate.storage.odf_shared import (
     ODF_EXTENSIONS,
@@ -52,6 +53,7 @@ def translate_odf(
     dom_retriever=get_xliff_source_target_doms,
     *,
     include_fuzzy: bool = True,
+    budget: ExtractionBudget | None = None,
 ):
     def load_dom_trees(template):
         """
@@ -60,7 +62,7 @@ def translate_odf(
         The keys are the filenames inside the ODF package, and the values are
         the etrees for each of those translatable files.
         """
-        odf_data = open_odf(template)
+        odf_data = open_odf(template, budget=budget)
         return {
             filename: parse_xml_file(BytesIO(data), collect_ids=False)
             for filename, data in odf_data.items()
@@ -131,29 +133,33 @@ def translate_odf(
     return translate_dom_trees(unit_trees, dom_trees)
 
 
-def write_odf(template, output_file, dom_trees) -> None:
+def write_odf(
+    template, output_file, dom_trees, *, budget: ExtractionBudget | None = None
+) -> None:
     """
     Write the translated ODF package.
 
     The resulting ODF package is a copy of the template ODF package, with the
     translatable files replaced by their translated versions.
     """
-    replacements = {
-        filename: etree.tostring(
-            dom_tree,
-            encoding="UTF-8",
-            xml_declaration=True,
-        )
-        for filename, dom_tree in dom_trees.items()
-    }
-    with ODFPackage(template) as package:
+    with ODFPackage(template, budget=budget) as package:
+        replacements = {
+            filename: etree.tostring(
+                dom_tree,
+                encoding="UTF-8",
+                xml_declaration=True,
+            )
+            for filename, dom_tree in dom_trees.items()
+        }
         package.write(output_file, replacements)
 
 
-def convertxliff(input_file, output_file, template) -> bool:
+def convertxliff(
+    input_file, output_file, template, *, budget: ExtractionBudget | None = None
+) -> bool:
     """Create a translated ODF using an ODF template and a XLIFF file."""
-    dom_trees = translate_odf(template, input_file)
-    write_odf(template, output_file, dom_trees)
+    dom_trees = translate_odf(template, input_file, budget=budget)
+    write_odf(template, output_file, dom_trees, budget=budget)
     output_file.close()
     return True
 

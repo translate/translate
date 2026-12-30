@@ -4,6 +4,35 @@ storage
 .. automodule:: translate.storage
    :show-inheritance:
 
+.. _document-package-limits:
+
+IDML and ODF package limits
+---------------------------
+
+Pass an :class:`~translate.storage.extraction_limits.ExtractionBudget` as the
+``budget`` keyword argument when opening, translating or writing a package.
+For example, to allow up to 500 entries and 32 MiB of expanded source data::
+
+    from translate.storage.extraction_limits import ExtractionBudget
+    from translate.storage.odf_io import open_odf
+
+    budget = ExtractionBudget(max_archive_members=500, max_archive_bytes=32 * 1024**2)
+    documents = open_odf("example.odt", budget=budget)
+
+Both limits are optional. The package check counts all ZIP entries, including
+directories, and sums declared sizes before selecting XML or copying files.
+This includes originals that will be replaced. Only members actually read
+are decompressed and verified. Generated translations do not count towards
+the source budget. Exceeding a configured limit raises ``ParseError``.
+
+The byte allowance replaces the default 128 MiB aggregate read limit.
+The 64 MiB limit per member still applies. You can reuse the same budget
+for ``translate_idml()`` and ``write_idml()``, or for ``translate_odf()`` and
+``write_odf()``. Each operation checks the package independently of XML
+extraction counters.
+
+.. autoclass:: translate.storage.extraction_limits.ExtractionBudget
+
 Editing existing units
 ----------------------
 

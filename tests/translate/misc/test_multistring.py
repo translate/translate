@@ -27,12 +27,12 @@ class TestMultistring:
         s1 = multistring("test")
         assert repr(s1) == "multistring(['test'])"
         # pylint: disable-next=eval-used
-        assert eval(f"{s1!r}") == s1  # ruff:ignore[suspicious-eval-usage]
+        assert eval(f"{s1!r}") == s1  # ruff:ignore[eval]
 
         s2 = multistring(["test", "mé"])
         assert repr(s2) == "multistring(['test', 'mé'])"
         # pylint: disable-next=eval-used
-        assert eval(f"{s2!r}") == s2  # ruff:ignore[suspicious-eval-usage]
+        assert eval(f"{s2!r}") == s2  # ruff:ignore[eval]
 
     def test_replace(self) -> None:
         s1 = multistring(["abcdef", "def"])

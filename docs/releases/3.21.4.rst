@@ -1,0 +1,49 @@
+Translate Toolkit 3.21.4
+************************
+
+*Released on 17 December 2026*
+
+This release changes how InDesign stories are extracted for translation,
+limits decompression of IDML and OpenDocument packages, and fixes several
+cases where text or metadata could be lost.
+
+Changes
+========
+
+Formats and Converters
+----------------------
+
+- Extract plain text from InDesign stories with ``idml2po``. Messages split at
+  markup boundaries to preserve character styles. Keep the PO context intact
+  so ``po2idml`` can place each translation. :doc:`/commands/idml2po` also
+  describes how to use existing catalogs.
+- Limit decompressed IDML and OpenDocument data to 64 MiB per ZIP member and
+  128 MiB in total by default. Python callers can configure
+  :ref:`document-package-limits`. Apply XML extraction limits across all
+  stories in an IDML document.
+- Recognize key delimiters after an even number of backslashes in Java
+  properties files. Regenerate affected PO files with ``prop2po`` because
+  :ref:`the PO locations have changed <properties#delimiters>`.
+- Use the properties file's dialect for new entries so Joomla values retain
+  the required quoting and escaping.
+- Preserve inline ``<byte>`` elements and the text that follows them when
+  reading, editing, and writing Qt TS translations.
+- Decode Android escapes in one pass so a literal backslash followed by
+  ``u0041`` stays intact.
+
+Other
+-----
+
+- Keep a single PO header with its original comments and flags when filtering
+  with ``pogrep``.
+- Find short terms even when the glossary includes spelling variants. Report
+  matches at the correct positions when lowercasing changes the text length.
+- Update dependencies and development and CI tools.
+
+Contributors
+============
+
+This release was made possible by the following contributors:
+
+gamesapeca, Michal Čihař, Dylan Pulver, Akshay Kumar Sharma, Beehtrix,
+Matt Van Horn, Oba Yang

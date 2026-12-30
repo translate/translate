@@ -26,10 +26,14 @@ Multiple Segments Support:
 --------------------------
 When a <unit> contains multiple <segment> elements, each segment is exposed as
 a separate unit for easier handling across the translation stack. The unit ID
-is composed as "unitId::segmentId" for multi-segment units.
+is composed as "unitId::segmentId" for multi-segment units. Notes belong to the
+<unit>, so all of its segments share them.
 """
 
 from __future__ import annotations
+
+from copy import deepcopy
+from typing import Self
 
 from lxml import etree
 
@@ -80,16 +84,38 @@ class Xliff2Unit(XliffUnit):
             return
         self._ensure_xml_space_preserve()
 
+    def copy(self) -> Self:
+        """Copy the segment and its unit-level notes."""
+        copied = super().copy()
+        copied.namespace = self.namespace
+        unit_element = self.xmlelement.getparent()
+        if unit_element is None:
+            return copied
+
+        notes = unit_element.find(self.namespaced("notes"))
+        if notes is not None:
+            copied.getunitelement().insert(0, deepcopy(notes))
+        return copied
+
     def addnote(self, text: str, origin: str | None = None) -> None:  # ty:ignore[incompatible-method-override]
         """Add a note specifically in the XLIFF 2.0 way."""
         if not text:
             return
         # In XLIFF 2.0, notes are added at the unit level in a notes container
-        notes_container = self.xmlelement.find(self.namespaced("notes"))
+        unit_element = self.getunitelement()
+        notes_container = unit_element.find(self.namespaced("notes"))
         if notes_container is None:
-            notes_container = etree.SubElement(
-                self.xmlelement, self.namespaced("notes")
+            notes_container = etree.Element(self.namespaced("notes"))
+            # The container follows any extension elements and precedes
+            # <originalData>, <segment> and <ignorable>
+            following = next(
+                unit_element.iterchildren(
+                    self.namespaced("originalData"),
+                    self.namespaced("segment"),
+                    self.namespaced("ignorable"),
+                )
             )
+            following.addprevious(notes_container)
 
         note_elem = etree.SubElement(notes_container, self.namespaced("note"))
         note_elem.text = text
@@ -99,22 +125,25 @@ class Xliff2Unit(XliffUnit):
     def getnotes(self, origin: str | None = None) -> str:
         """Get notes from the unit."""
         notes_text = []
-        notes_container = self.xmlelement.find(self.namespaced("notes"))
-        if notes_container is not None:
-            notes_text.extend(
-                note.text
-                for note in notes_container.iterchildren(self.namespaced("note"))
-                if (origin is None or note.get("category") == origin) and note.text
-            )
+        for parent in self._get_notes_parents():
+            notes_container = parent.find(self.namespaced("notes"))
+            if notes_container is not None:
+                notes_text.extend(
+                    note.text
+                    for note in notes_container.iterchildren(self.namespaced("note"))
+                    if (origin is None or note.get("category") == origin) and note.text
+                )
         return "\n".join(notes_text)
 
     def removenotes(self, origin: str | None = None) -> None:
         """Remove notes from the unit."""
-        notes_container = self.xmlelement.find(self.namespaced("notes"))
-        if notes_container is not None:
+        for parent in self._get_notes_parents():
+            notes_container = parent.find(self.namespaced("notes"))
+            if notes_container is None:
+                continue
             if origin is None:
                 # Remove entire notes container
-                self.xmlelement.remove(notes_container)
+                parent.remove(notes_container)
             else:
                 # Remove only notes with specific origin
                 for note in list(notes_container.iterchildren(self.namespaced("note"))):
@@ -125,7 +154,13 @@ class Xliff2Unit(XliffUnit):
                     len(list(notes_container.iterchildren(self.namespaced("note"))))
                     == 0
                 ):
-                    self.xmlelement.remove(notes_container)
+                    parent.remove(notes_container)
+
+    def _get_notes_parents(self) -> tuple[etree._Element, etree._Element]:
+        """Return the elements that can hold the notes of this unit."""
+        # Notes belong to the unit, but older versions of this module wrote
+        # them inside the segment, so those are still read and removed.
+        return (self.getunitelement(), self.xmlelement)
 
     def getunitelement(self) -> etree._Element:
         unit_element = self.xmlelement.getparent()
@@ -328,7 +363,13 @@ class Xliff2File(XliffFile[Xliff2Unit]):
         super().addunit(unit, new=False)
         if new:
             # TODO: merge units with same ID and different segment
-            self.body.append(unit.getunitelement())  # ty:ignore[missing-union-attribute]
+            unit_element = unit.getunitelement()
+            old_namespace = etree.QName(unit_element).namespace
+            if old_namespace and old_namespace != self.namespace:
+                # The segment is already remapped. Remap the rest of its unit.
+                for element in unit_element.iter(f"{{{old_namespace}}}*"):
+                    element.tag = self.namespaced(etree.QName(element).localname)
+            self.body.append(unit_element)  # ty:ignore[missing-union-attribute]
 
     def getsourcelanguage(self) -> str:
         """Get the source language for this file."""

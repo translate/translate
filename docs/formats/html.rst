@@ -37,6 +37,14 @@ Conformance
   you place PHP code inside HTML attributes, you need to make sure that the PHP
   doesn't contain special characters that interfere with the HTML.
 
+The HTML parser allows up to 256 open elements. It also limits the cumulative
+size of generated locations, document paths, and other translation metadata
+to 16 MiB, counting four bytes per character. These limits apply to extraction
+and to rendering an HTML template. Close elements explicitly in files that
+would otherwise exceed the nesting limit. Applications using
+``translate.storage.html.htmlfile`` can set ``max_nesting_depth`` and
+``max_metadata_bytes``. A value of ``None`` disables the corresponding limit.
+
 
 Translatable attributes
 =======================

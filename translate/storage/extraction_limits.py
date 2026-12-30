@@ -22,10 +22,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from io import BytesIO
+from typing import TYPE_CHECKING
 
 from lxml import etree
 
 from translate.storage.base import ParseError
+
+if TYPE_CHECKING:
+    from zipfile import ZipInfo
 
 
 @dataclass
@@ -38,6 +42,24 @@ class ExtractionBudget:
     xml_bytes: int = 0
     elements: int = 0
     units: int = 0
+    max_archive_members: int | None = None
+    max_archive_bytes: int | None = None
+
+    def check_archive(self, infos: list[ZipInfo]) -> None:
+        """Check the complete source package before filtering its members."""
+        if (
+            self.max_archive_members is not None
+            and len(infos) > self.max_archive_members
+        ):
+            raise ParseError(
+                f"Archive exceeds the {self.max_archive_members} member limit"
+            )
+        if self.max_archive_bytes is not None:
+            self.check_archive_bytes(sum(info.file_size for info in infos))
+
+    def check_archive_bytes(self, size: int) -> None:
+        if self.max_archive_bytes is not None and size > self.max_archive_bytes:
+            raise ParseError(f"Archive exceeds the {self.max_archive_bytes} byte limit")
 
     def check_xml_bytes(self, size: int) -> None:
         if self.max_xml_bytes is not None and size > self.max_xml_bytes:

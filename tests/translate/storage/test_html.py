@@ -21,7 +21,7 @@
 import subprocess
 import sys
 
-from pytest import raises
+from pytest import mark, raises
 
 from translate.storage import base, html
 
@@ -62,6 +62,83 @@ def test_processing_instruction_split_across_feeds() -> None:
     assert (
         store.filesrc == "<?php if ($x > 1) { echo '<p>hidden</p>'; } ?><p>Visible</p>"
     )
+
+
+def test_nesting_limit_allows_shallow_siblings_and_void_tags() -> None:
+    store = html.htmlfile(max_nesting_depth=2)
+    store.feed("<main><br><br><p>Visible</p></main>")
+    store.close()
+    assert [unit.source for unit in store.units] == ["Visible"]
+
+    limited = html.htmlfile(max_nesting_depth=2)
+    with raises(html.HTMLLimitError, match="nesting exceeds 2"):
+        limited.feed("<main><section><br /></section></main>")
+
+
+def test_default_nesting_limit() -> None:
+    store = html.htmlfile()
+    with raises(html.HTMLLimitError, match="nesting exceeds 256"):
+        store.feed("<section>" * (html.DEFAULT_MAX_NESTING_DEPTH + 1))
+
+
+def test_metadata_budget_preserves_paths_and_context() -> None:
+    source = '<main id="přehled"><img alt="Ikona" /><p>Text</p></main>'
+    store = html.htmlfile(max_metadata_bytes=2048)
+    store.feed(source)
+    store.close()
+    assert store.filesrc == source
+    assert [unit.getdocpath() for unit in store.units] == [
+        "main[1]/img[1][alt]",
+        "main[1]/p[1]",
+    ]
+
+    limited = html.htmlfile(max_metadata_bytes=150)
+    with raises(html.HTMLLimitError, match="metadata exceeds"):
+        limited.feed(source)
+
+
+def test_metadata_budget_counts_inherited_comments() -> None:
+    note = "Poznámka " * 60
+    source = (
+        f'<p data-translate-comment="{note}">Before'
+        "<!-- translate:off -->Unchanged<!-- translate:on -->After</p>"
+    )
+    store = html.htmlfile(max_metadata_bytes=None)
+    store.feed(source)
+    store.close()
+    assert [unit.source for unit in store.units] == ["Before", "After"]
+    assert all(unit.getnotes() == note for unit in store.units)
+
+    limited = html.htmlfile(max_metadata_bytes=3200)
+    with raises(html.HTMLLimitError, match="metadata exceeds"):
+        limited.feed(source)
+
+
+@mark.parametrize("ending", ["></widget>", "/>"])
+def test_metadata_budget_counts_duplicate_id_positions(ending) -> None:
+    source = f'<widget id="item"></widget>\n   <widget id="item"{ending}'
+    # Charge both raw IDs, both context hints, and the duplicate ancestor label.
+    characters = len("item" * 2 + "None:item" + "None+item:2-4" + "item:2-4")
+    budget = 4 * characters
+    store = html.htmlfile(max_metadata_bytes=budget)
+    store.feed(source)
+    store.close()
+
+    limited = html.htmlfile(max_metadata_bytes=budget - 1)
+    with raises(html.HTMLLimitError, match="metadata exceeds"):
+        limited.feed(source)
+
+
+def test_empty_translation_comment_preserves_blank_note() -> None:
+    store = html.htmlfile()
+    store.feed(
+        '<p data-translate-context="Greeting" data-translate-comment="Note">Hi</p>'
+        '<p data-translate-context="Greeting" data-translate-comment="">Hi</p>'
+        '<p data-translate-context="Greeting" data-translate-comment>Hi</p>'
+    )
+    store.close()
+    assert len(store.units) == 1
+    assert store.units[0].getnotes() == "Note\n"
 
 
 def test_guess_encoding() -> None:

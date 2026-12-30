@@ -223,6 +223,19 @@ def get_comment_end(line: str) -> str | None:
     return None
 
 
+def _is_escaped(line: str, pos: int) -> bool:
+    """
+    Determine whether the character at *pos* in *line* is escaped.
+
+    It is escaped when an odd number of backslashes precede it, an even
+    number is a run of escaped backslashes.
+    """
+    start = pos
+    while start > 0 and line[start - 1] == "\\":
+        start -= 1
+    return (pos - start) % 2 == 1
+
+
 def _key_strip(key: str) -> str:
     """
     Cleanup whitespace found around a key.
@@ -231,8 +244,9 @@ def _key_strip(key: str) -> str:
     :return: Key without any unneeded whitespace
     """
     newkey = key.rstrip()
-    # If string now ends in \ we put back the whitespace that was escaped
-    if newkey[-1:] == "\\":
+    # If string now ends in an escaping \ we put back the whitespace that was
+    # escaped
+    if _is_escaped(newkey, len(newkey)):
         newkey += key[len(newkey) : len(newkey) + 1]
     return newkey.lstrip()
 
@@ -257,9 +271,7 @@ class Dialect:
         """Encode the string."""
         # FIXME: dialects are a bad idea, not possible for subclasses
         # to override key methods
-        if encoding not in {"utf-8", "utf-16"}:
-            return javapropertiesencode(string or "", encoding)
-        return java_utf8_properties_encode(string or "")
+        return javapropertiesencode(string or "", encoding)
 
     @staticmethod
     def decode(string: str) -> str:
@@ -303,7 +315,7 @@ class Dialect:
             end = len(line) if minpos == -1 else minpos + len(delimiter) - 1
             pos = line.find(delimiter, start_pos, end)
             while pos != -1:
-                if line[pos - 1] != "\\":
+                if not _is_escaped(line, pos):
                     mindelimiter = delimiter
                     minpos = pos
                     break
@@ -316,7 +328,7 @@ class Dialect:
             whitespace = re.compile(r"\s")
             while match := whitespace.search(line, pos, end):
                 pos = match.start()
-                if pos == 0 or line[pos - 1] != "\\":
+                if not _is_escaped(line, pos):
                     spacepos = pos
                     break
                 pos += 1
@@ -389,7 +401,7 @@ class DialectJavaUtf8(DialectJava):
 
     @staticmethod
     def encode(string, encoding=None):
-        return java_utf8_properties_encode(string or "")
+        return javapropertiesencode(string or "", "utf-8")
 
 
 @register_dialect
@@ -400,7 +412,7 @@ class DialectJavaUtf16(DialectJava):
 
     @staticmethod
     def encode(string, encoding=None):
-        return java_utf8_properties_encode(string or "")
+        return javapropertiesencode(string or "", "utf-16")
 
 
 @register_dialect
@@ -498,9 +510,8 @@ class DialectGwt(DialectJavaUtf8):
     @classmethod
     def encode(cls, string, encoding=None):
         if encoding not in {"utf-8", "utf-16"}:
-            result = javapropertiesencode(string or "")
-        else:
-            result = java_utf8_properties_encode(string or "")
+            encoding = None
+        result = javapropertiesencode(string or "", encoding)
         return result.replace("'", "''")
 
     @classmethod
@@ -636,14 +647,15 @@ class DialectStrings(Dialect):
     def value_strip(cls, value: str) -> str:
         """Strip unneeded characters from the value."""
         newvalue = value.rstrip().rstrip(";").rstrip('"')
-        # If string now ends in \ we put back the char that was escaped
-        if newvalue[-1:] == "\\":
+        # If string now ends in an odd number of \ we put back the char that was
+        # escaped, an even number is backslashes escaping each other
+        if is_line_continuation(newvalue):
             newvalue += value[len(newvalue) : len(newvalue) + 1]
         ret = newvalue.lstrip().lstrip('"')
         return ret.replace('\\"', '"')
 
     @classmethod
-    def encode(cls, string, encoding=None):  # ruff:ignore[unused-class-method-argument]
+    def encode(cls, string, encoding=None):  # ruff:ignore[unused-class-method-parameter]
         return string.translate(cls.encode_trans)
 
     @classmethod
@@ -1143,7 +1155,7 @@ class DialectJoomla(Dialect):
         return string.replace('"_QQ_"', '"')
 
     @classmethod
-    def encode(cls, string, encoding=None):  # ruff:ignore[unused-class-method-argument]
+    def encode(cls, string, encoding=None):  # ruff:ignore[unused-class-method-parameter]
         """Encode the string."""
         if not string:
             return string
@@ -1385,6 +1397,13 @@ class propfile(base.TranslationStore):
     """this class represents a .properties file, made up of propunits."""
 
     UnitClass = propunit
+
+    def addsourceunit(self, source: str) -> propunit:
+        unit = self.UnitClass("", self.personality.name)
+        self.addunit(unit)
+        # Encode only once the unit uses the store's encoding
+        unit.source = source
+        return unit
 
     def addunit(self, unit: base.TranslationUnit) -> None:
         super().addunit(unit)

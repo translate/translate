@@ -42,7 +42,11 @@ MULTIWHITESPACE = re.compile(r"[ \n\t]{2}(?!\\n)")
 QUOTED_STRING = re.compile(r'((?<!\\)"(?:\\"|[^"])*(?<!\\)")')
 UNICODE_ESCAPE = re.compile(r"\\u([a-fA-F0-9]{4})")
 CHAR_ESCAPE = re.compile(r"\\(.)")
-WHITESPACE_RE = re.compile(r"\s+")
+# One pass, so an escaped backslash cannot start a \uXXXX escape
+ESCAPE = re.compile(rf"{UNICODE_ESCAPE.pattern}|{CHAR_ESCAPE.pattern}")
+# Android (aapt2) collapses and trims only ASCII whitespace, never U+00A0 and the like
+ASCII_WHITESPACE = " \t\n\r\f\v"
+WHITESPACE_RE = re.compile(r"\s+", re.ASCII)
 XML_NAME = r"[A-Za-z_][A-Za-z0-9_.:-]*"
 XML_ATTRIBUTE = rf'\s+{XML_NAME}\s*=\s*(?:"[^"]*"|\'[^\']*\')'
 XML_ATTRIBUTE_CAPTURE = re.compile(rf"({XML_NAME})\s*=\s*(\"[^\"]*\"|'[^']*')")
@@ -61,6 +65,8 @@ class DecodingXMLParser(XMLTextParser):
     - process_string() is called on all other textual content
     """
 
+    STRIP_CHARS = ASCII_WHITESPACE
+
     def __init__(self, text: str, *, escape_all: bool = True) -> None:
         self.inside_quoted = False
         self.escape_all = escape_all
@@ -73,7 +79,7 @@ class DecodingXMLParser(XMLTextParser):
         return chr(int(escaped, 16))
 
     def decode_escapes(self, match: re.Match) -> str:
-        escaped = match.group(1)
+        escaped = match.groups()[-1]
         if escaped in ESCAPE_NEWLINE:
             return "\n"  # an actual newline
         if escaped in ESCAPE_TAB:
@@ -88,6 +94,16 @@ class DecodingXMLParser(XMLTextParser):
             return escaped
         # All others, remove, like Android does as well.
         return ""
+
+    def unescape(self, text: str) -> str:
+        return ESCAPE.sub(
+            lambda match: (
+                self.decode_unicode_escapes(match)
+                if match.group(1) is not None
+                else self.decode_escapes(match)
+            ),
+            text,
+        )
 
     def strip_part(self, text: str) -> tuple[str, bool]:
         # Detect leading quote
@@ -133,10 +149,7 @@ class DecodingXMLParser(XMLTextParser):
         # Merge this back to a single string
         text = "".join(stripped_parts)
 
-        # Handle unicode escapes
-        unescaped_text = UNICODE_ESCAPE.sub(self.decode_unicode_escapes, text)
-        # Handle other escapes
-        unescaped_text = CHAR_ESCAPE.sub(self.decode_escapes, unescaped_text)
+        unescaped_text = self.unescape(text)
 
         # Detect escaping at the start and end of a string (we actually care only for
         # whitespace escapes, but detecting more does not matter)
@@ -547,20 +560,19 @@ class AndroidResourceUnit(base.TranslationUnit):
                     return ""
                 text, cleanup_start, cleanup_end = parser.process_string(xmltarget.text)
                 if cleanup_start:
-                    text = text.lstrip()
+                    text = text.lstrip(ASCII_WHITESPACE)
                 if cleanup_end:
-                    text = text.rstrip()
+                    text = text.rstrip(ASCII_WHITESPACE)
                 return text
             if self._has_only_cdata_sections(raw_xml):
                 text = xmltarget.text or ""
                 if self._contains_markup_text(text):
-                    unescaped = UNICODE_ESCAPE.sub(parser.decode_unicode_escapes, text)
-                    return CHAR_ESCAPE.sub(parser.decode_escapes, unescaped)
+                    return parser.unescape(text)
                 text, cleanup_start, cleanup_end = parser.process_string(text)
                 if cleanup_start:
-                    text = text.lstrip()
+                    text = text.lstrip(ASCII_WHITESPACE)
                 if cleanup_end:
-                    text = text.rstrip()
+                    text = text.rstrip(ASCII_WHITESPACE)
                 return text
 
         return parser.parse()

@@ -27,6 +27,7 @@ from io import BytesIO
 
 from translate.convert import convert
 from translate.storage import factory, xliff
+from translate.storage.extraction_limits import ExtractionBudget
 from translate.storage.odf_io import open_odf
 from translate.storage.odf_shared import (
     ODF_INPUT_EXTENSIONS,
@@ -36,17 +37,19 @@ from translate.storage.odf_shared import (
 from translate.storage.xml_extract.extract import ParseState, build_store
 
 
-def convertodf(inputfile, outputfile, templates) -> bool:
+def convertodf(
+    inputfile, outputfile, templates, *, budget: ExtractionBudget | None = None
+) -> bool:
     """Convert an ODF package to XLIFF."""
     store = factory.getobject(outputfile)
     if not isinstance(store, xliff.xlifffile):
         raise TypeError("ODF extraction requires an XLIFF 1.x output store")
 
-    contents = open_odf(inputfile)
+    contents = open_odf(inputfile, budget=budget)
     for filename, data in contents.items():
         store.switchfile(filename, createifmissing=True)
         parse_state = ParseState(no_translate_content_elements, inline_elements)
-        build_store(BytesIO(data), store, parse_state, collect_ids=False)
+        build_store(BytesIO(data), store, parse_state, collect_ids=False, budget=budget)
 
     store.removedefaultfile()
     store.save()

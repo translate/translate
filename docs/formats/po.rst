@@ -77,4 +77,17 @@ Supported Features
 
     #| msgctxt "previous context"
 
+* Escape sequences
+
+  The C escapes such as ``\n``, ``\t`` and ``\"``, and the numeric escapes
+  ``\ooo`` (one to three octal digits) and ``\xhh`` (any number of hex digits)
+  that GNU gettext reads. A numeric escape is only turned into a character for
+  the values 1 to 127, which mean the same character in every file encoding. For
+  other values, including ``\0`` which ends the string in msgfmt, the backslash
+  is dropped and the digits are kept.
+
+  .. code-block:: po
+
+    msgid "Press \033[1mEnter\033[0m"
+
 
