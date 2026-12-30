@@ -32,6 +32,9 @@ is composed as "unitId::segmentId" for multi-segment units. Notes belong to the
 
 from __future__ import annotations
 
+from copy import deepcopy
+from typing import Self
+
 from lxml import etree
 
 from translate.storage import base
@@ -80,6 +83,18 @@ class Xliff2Unit(XliffUnit):
         if empty:
             return
         self._ensure_xml_space_preserve()
+
+    def copy(self) -> Self:
+        """Copy the segment and its unit-level notes."""
+        copied = super().copy()
+        unit_element = self.xmlelement.getparent()
+        if unit_element is None:
+            return copied
+
+        notes = unit_element.find(self.namespaced("notes"))
+        if notes is not None:
+            copied.getunitelement().insert(0, deepcopy(notes))
+        return copied
 
     def addnote(self, text: str, origin: str | None = None) -> None:  # ty:ignore[incompatible-method-override]
         """Add a note specifically in the XLIFF 2.0 way."""
