@@ -56,6 +56,25 @@ def test_with_template(monolingual: bool, expected_ids: tuple[str, str]) -> None
     ]
 
 
+@pytest.mark.parametrize("pot", [False, True])
+def test_monolingual_empty_name(pot: bool, caplog: pytest.LogCaptureFixture) -> None:
+    """Skip empty template keys before looking up translations."""
+    data = b"""<root>
+    <data name=""><value>Unnamed</value></data>
+    <data name="Save"><value>Save changes</value></data>
+    </root>"""
+    output = BytesIO()
+    resx2po.convert_resx(
+        BytesIO(data), output, BytesIO(data), pot=pot, monolingual=True
+    )
+    result = po.pofile.parsestring(output.getvalue())
+
+    assert [(unit.source, unit.target) for unit in result.units[1:]] == [
+        ("Save", "" if pot else "Save changes"),
+    ]
+    assert "Error converting" not in caplog.text
+
+
 class TestRESX2PO:
     target_filetype = po.pofile
     XMLskeleton = """<?xml version="1.0" encoding="utf-8"?>
@@ -258,17 +277,19 @@ class TestRESX2POCommand(test_convert.TestConvertCommand, TestRESX2PO):
         assert po_element.source == "A simple string"
         assert po_element.target == ""
 
-    def test_monolingual(self) -> None:
+    @pytest.mark.parametrize("duplicates", ["merge", "msgctxt"])
+    def test_monolingual(self, duplicates: str) -> None:
         """Keep distinct resource names even when the values are identical."""
         self.create_testfile(
             "strings.resx",
             self.XMLskeleton
-            % """<data name="Menu+Open"><value>Open</value><comment>File menu</comment></data>
+            % """<data name="Menu+Open"><value>Open</value>
+            <comment>File menu [Translator Comment: Verb]</comment></data>
             <data name="ButtonOpen"><value>Open</value></data>
             <data name="Close"><value /></data>""",
         )
         self.run_command(
-            "strings.resx", "strings.po", monolingual=True, duplicates="merge"
+            "strings.resx", "strings.po", monolingual=True, duplicates=duplicates
         )
         result = po.pofile.parsestring(self.read_testfile("strings.po"))
 
@@ -279,6 +300,7 @@ class TestRESX2POCommand(test_convert.TestConvertCommand, TestRESX2PO):
         ]
         assert result.units[1].getlocations() == ["Menu+Open"]
         assert result.units[1].getnotes("developer") == "File menu"
+        assert result.units[1].getnotes("translator") == "Verb"
 
     def test_monolingual_pot(self) -> None:
         """Use resource names as msgids and leave template translations empty."""

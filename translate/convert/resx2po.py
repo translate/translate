@@ -82,6 +82,8 @@ class resx2po:
             origpo = self.convert_unit(
                 template_unit, "developer", monolingual=self.monolingual
             )
+            if self.monolingual and origpo is None:
+                continue
 
             # try and find a translation of the same name...
             template_unit_name = "".join(template_unit.getlocations())
