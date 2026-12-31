@@ -315,8 +315,11 @@ msgstr "Ouvrir"
             mergecomments=comments,
             keep_missing=True,
         )
+        data = output.getvalue()
+        expected = b'#~ msgid_plural ""\n#~ "_: context\\n"\n#~ "files"\n'
+        assert expected.replace(b"\n", newline) in data
         original = pypo.pofile(snippet).units[0]
-        _, archived = pypo.pofile(output.getvalue()).units
+        _, archived = pypo.pofile(data).units
         assert archived.isobsolete()
         assert archived.source == original.source
         assert archived.msgid_pluralcomments == original.msgid_pluralcomments
