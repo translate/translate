@@ -83,11 +83,14 @@ class PoParseState:
         # Currently used encoding, start with UTF-8 if not provided and
         # fall back to iso-8859-1 on decoding error.
         self._current_encoding = encoding if encoding is not None else "utf-8"
+        self._encoding_fallback_used = False
         self.read_line()
         self.UnitClass = UnitClass
 
     def finalize_encoding(self, encoding: str) -> bool:
         """Finalize encoding detection and check whether restart is needed."""
+        if self._encoding_fallback_used:
+            return False
         try:
             same_encoding = (
                 codecs.lookup(encoding).name
@@ -113,6 +116,7 @@ class PoParseState:
             ) from error
         self.encoding = encoding
         self._current_encoding = encoding
+        self._encoding_fallback_used = False
         self.charset_lineno = 0
         self.charset_line = ""
         self.next_line = ""
@@ -153,6 +157,7 @@ class PoParseState:
                     if self._current_encoding == "utf-8" and self.encoding is None:
                         # Fall-back to single byte encoding for compatibility reasons
                         self._current_encoding = "iso-8859-1"
+                        self._encoding_fallback_used = True
                         self.next_line = next_line.decode(self._current_encoding)
                     else:
                         raise

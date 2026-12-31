@@ -1306,3 +1306,18 @@ msgstr "Monde"
         )
         with raises(poparser.PoParseError, match="Unsupported charset"):
             self.poparse(posource)
+
+    def test_mid_header_fallback_forces_restart(self) -> None:
+        """Test mixed UTF-8/Latin-1 header decoding restarts under ISO-8859-1."""
+        posource = (
+            b'msgid ""\nmsgstr ""\n'
+            b'"Project-Id-Version: \xd7\xbd\\n"\n'
+            b'"Last-Translator: Jos\xe9\\n"\n'
+            b'"Content-Type: text/plain; charset=ISO-8859-1\\n"\n\n'
+            b'msgid "hello"\nmsgstr "Jos\xe9"\n'
+        )
+        store = self.poparse(posource)
+        assert store.encoding == "ISO-8859-1"
+        assert "Project-Id-Version: \u00d7\u00bd\n" in store.units[0].target
+        assert "Last-Translator: Jos\u00e9\n" in store.units[0].target
+        assert store.units[1].target == "Jos\u00e9"
