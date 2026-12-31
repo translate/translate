@@ -176,13 +176,15 @@ def _get_root(handle):
     return None
 
 
-def _peek_root(storefile, decomp=None):
+def _peek_root(storefile, decomp=None, max_decompressed_bytes=None):
     """Get the root element of a file without consuming a file object."""
     if isinstance(storefile, str):
         if not os.path.isfile(storefile):
             return None
         opener = import_class(*decompressclass[decomp]) if decomp else open
         with opener(storefile, "rb") as handle:
+            if decomp and max_decompressed_bytes is not None:
+                return _get_root(_LimitedReader(handle, max_decompressed_bytes))
             return _get_root(handle)
     if decomp:
         return None
@@ -193,10 +195,10 @@ def _peek_root(storefile, decomp=None):
         storefile.seek(position)
 
 
-def _is_xliff2(storefile, decomp=None) -> bool:
+def _is_xliff2(storefile, decomp=None, max_decompressed_bytes=None) -> bool:
     """Check whether an XLIFF file declares version 2.x on its root element."""
     try:
-        root = _peek_root(storefile, decomp)
+        root = _peek_root(storefile, decomp, max_decompressed_bytes)
     except (AttributeError, OSError, ValueError):
         return False
     if root is None:
@@ -247,6 +249,8 @@ def getclass(
     classes=None,
     classes_str=None,
     hiddenclasses=None,
+    *,
+    max_decompressed_bytes: int | None = None,
 ):
     """
     Factory that returns the applicable class for the type of file
@@ -288,7 +292,7 @@ def getclass(
     if (
         not classes
         and classes_str.get(ext) == ("xliff", "Xliff1File")
-        and _is_xliff2(storefile, decomp)
+        and _is_xliff2(storefile, decomp, max_decompressed_bytes)
     ):
         storeclass = import_class("xliff2", "Xliff2File", "translate.storage")
     return storeclass
@@ -332,6 +336,7 @@ def getobject(
         classes=classes,
         classes_str=classes_str,
         hiddenclasses=hiddenclasses,
+        max_decompressed_bytes=max_decompressed_bytes,
     )
     if os.path.exists(storefilename) or not getattr(storefile, "closed", True):
         _name, ext = os.path.splitext(storefilename)
