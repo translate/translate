@@ -21,7 +21,6 @@
 from __future__ import annotations
 
 import os
-import re
 from functools import lru_cache
 from importlib import import_module
 from typing import BinaryIO
@@ -156,34 +155,57 @@ def _guess_extension(storefile):
     return extension
 
 
-_XLIFF2_ROOT_RE = re.compile(
-    rb"""<xliff\b[^>]*?(?:\bversion\s*=\s*["']2\.|urn:oasis:names:tc:xliff:document:2\.)"""
-)
+def _get_root(handle):
+    """Read a file up to its root element, None if there is no well-formed one."""
+    # pylint: disable-next=import-outside-toplevel
+    from lxml import etree  # ruff:ignore[import-outside-top-level]
+
+    # pylint: disable-next=import-outside-toplevel
+    from translate.misc.xml_helpers import (  # ruff:ignore[import-outside-top-level]
+        get_safe_xml_pull_parser,
+    )
+
+    parser = get_safe_xml_pull_parser(("start",))
+    try:
+        while chunk := handle.read(1000):
+            parser.feed(chunk)
+            for _event, element in parser.read_events():
+                return element
+    except etree.XMLSyntaxError:
+        pass
+    return None
 
 
-def _read_start(storefile, decomp=None) -> bytes:
-    """Read the beginning of a file without consuming a file object."""
+def _peek_root(storefile, decomp=None):
+    """Get the root element of a file without consuming a file object."""
     if isinstance(storefile, str):
         if not os.path.isfile(storefile):
-            return b""
+            return None
         opener = import_class(*decompressclass[decomp]) if decomp else open
         with opener(storefile, "rb") as handle:
-            return handle.read(1000)
+            return _get_root(handle)
     if decomp:
-        return b""
+        return None
     position = storefile.tell()
-    start = storefile.read(1000)
-    storefile.seek(position)
-    return start
+    try:
+        return _get_root(storefile)
+    finally:
+        storefile.seek(position)
 
 
 def _is_xliff2(storefile, decomp=None) -> bool:
     """Check whether an XLIFF file declares version 2.x on its root element."""
     try:
-        start = _read_start(storefile, decomp)
+        root = _peek_root(storefile, decomp)
     except (AttributeError, OSError, ValueError):
         return False
-    return _XLIFF2_ROOT_RE.search(start) is not None
+    if root is None:
+        return False
+    # The same rule as Xliff1File uses to refuse a file
+    version = root.get("version", "")
+    return version.startswith("2.") or (
+        not version and ":2." in root.nsmap.get(None, "")
+    )
 
 
 def _get_dummy_name(storefile) -> str:

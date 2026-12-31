@@ -169,6 +169,47 @@ class TestXliff2NamespaceOnlyFactory(TestXliff2Factory):
     file_content = TestXliff2Factory.file_content.replace(b'version="2.0" ', b"")
 
 
+@pytest.mark.parametrize("mode", ["path", "binary", "text"])
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        (TestXliffFactory.file_content, xliff.Xliff1File),
+        (
+            TestXliffFactory.file_content.replace(
+                b"<xliff ", b'<!-- <xliff version="2.0"> -->\n<xliff ', 1
+            ),
+            xliff.Xliff1File,
+        ),
+        (
+            TestXliffFactory.file_content.replace(
+                b"<xliff ", b'<xliff xmlns:m="urn:m" m:version="2.0" ', 1
+            ),
+            xliff.Xliff1File,
+        ),
+        (TestXliff2Factory.file_content, xliff2.Xliff2File),
+        (
+            TestXliff2Factory.file_content.replace(
+                b"<xliff ", b"<!-- " + b"x" * 2000 + b" -->\n<xliff ", 1
+            ),
+            xliff2.Xliff2File,
+        ),
+    ],
+    ids=["v1", "v1-comment", "v1-attribute", "v2", "v2-long-comment"],
+)
+def test_xliff_version_from_root(tmp_path, content, expected, mode) -> None:
+    """Only the version of the root element selects the XLIFF parser."""
+    path = tmp_path / "test.xlf"
+    path.write_bytes(content)
+    if mode == "path":
+        store = factory.getobject(str(path))
+    elif mode == "binary":
+        store = factory.getobject(path.open("rb"))
+    else:
+        store = factory.getobject(path.open(encoding="utf-8"))
+    assert type(store) is expected
+    assert len(store.units) == 1
+
+
 class TestPOXliffFactory(BaseTestFactory):
     expected_instance = poxliff.PoXliffFile
     filename = "dummy.xliff"
