@@ -88,7 +88,14 @@ class PoParseState:
 
     def finalize_encoding(self, encoding: str) -> bool:
         """Finalize encoding detection and check whether restart is needed."""
-        if encoding == self._current_encoding:
+        try:
+            same_encoding = (
+                codecs.lookup(encoding).name
+                == codecs.lookup(self._current_encoding).name
+            )
+        except LookupError:
+            return False
+        if same_encoding:
             self.encoding = encoding
             return True
         return False
@@ -105,6 +112,9 @@ class PoParseState:
                 error_line=self.charset_line,
             ) from error
         self.encoding = encoding
+        self._current_encoding = encoding
+        self.charset_lineno = 0
+        self.charset_line = ""
         self.next_line = ""
         self.lineno = 0
         self.eof = False

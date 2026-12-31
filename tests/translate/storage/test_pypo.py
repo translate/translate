@@ -6,7 +6,7 @@ from pytest import mark, raises
 
 from translate.__version__ import sver
 from translate.misc.multistring import multistring
-from translate.storage import pypo
+from translate.storage import poparser, pypo
 
 from . import test_po
 
@@ -1243,3 +1243,66 @@ msgstr "Monde"
 
         # Obsolete unit should start at line 11
         assert pofile.units[2].line_number == 11
+
+    def test_non_utf8_charset_restart(self) -> None:
+        """Test restarting parsing when header declares a non-UTF-8 charset."""
+        latin1 = (
+            b'msgid ""\nmsgstr ""\n'
+            b'"Content-Type: text/plain; charset=ISO-8859-1\\n"\n\n'
+            b'msgid "coffee"\nmsgstr "caf\xe9"\n'
+        )
+        store = self.poparse(latin1)
+        assert store.encoding == "ISO-8859-1"
+        assert store.units[1].target == "café"
+
+        latin2 = (
+            b'msgid ""\nmsgstr ""\n'
+            b'"Content-Type: text/plain; charset=ISO-8859-2\\n"\n\n'
+            b'msgid "hello"\nmsgstr "cz\xea\xb6\xe6"\n'
+        )
+        store = self.poparse(latin2)
+        assert store.encoding == "ISO-8859-2"
+        assert store.units[1].target == "część"
+
+    def test_non_utf8_comment_before_koi8_header(self) -> None:
+        """Test non-UTF-8 comments before header do not lock KOI8-R decoding to Latin-1."""
+        raw = (
+            "# \xd0\xd2\xc9\xd7\xc5\xd4\n"
+            'msgid ""\nmsgstr ""\n'
+            '"Content-Type: text/plain; charset=KOI8-R\\n"\n\n'
+            'msgid "hello"\nmsgstr "\xd0\xd2\xc9\xd7\xc5\xd4"\n'
+        ).encode("latin-1")
+        store = self.poparse(raw)
+        assert store.encoding == "KOI8-R"
+        assert store.units[1].target == "привет"
+
+    def test_utf8_uppercase_charset_avoids_restart(self, monkeypatch) -> None:
+        """Test charset=UTF-8 matches initial utf-8 codec without restarting."""
+        calls = 0
+        original = poparser.PoParseState.set_encoding
+
+        def counted_set_encoding(state, encoding: str) -> None:
+            nonlocal calls
+            calls += 1
+            original(state, encoding)
+
+        monkeypatch.setattr(poparser.PoParseState, "set_encoding", counted_set_encoding)
+        posource = (
+            b'msgid ""\nmsgstr ""\n'
+            b'"Content-Type: text/plain; charset=UTF-8\\n"\n\n'
+            b'msgid "hello"\nmsgstr "bonjour"\n'
+        )
+        store = self.poparse(posource)
+        assert store.encoding == "UTF-8"
+        assert store.units[1].target == "bonjour"
+        assert calls == 0
+
+    def test_invalid_charset_raises_parse_error(self) -> None:
+        """Test an unsupported charset still raises PoParseError."""
+        posource = (
+            b'msgid ""\nmsgstr ""\n'
+            b'"Content-Type: text/plain; charset=INVALID-CHARSET\\n"\n\n'
+            b'msgid "hello"\nmsgstr "bonjour"\n'
+        )
+        with raises(poparser.PoParseError, match="Unsupported charset"):
+            self.poparse(posource)
