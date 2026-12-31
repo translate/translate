@@ -249,6 +249,28 @@ def test_xmltags_treats_comment_and_cdata_contents_as_text(markup: str) -> None:
     assert fails(check, source, "<p><b>Suite</b></p>")
 
 
+def test_xmltags_preserves_processing_instructions() -> None:
+    check = checks.StandardChecker().xmltags
+    instruction = "<?hint Don't treat > as the terminator?>"
+    source = f"<p>{instruction}Hello</p>"
+    assert passes(check, source, f"<p>{instruction}Bonjour</p>")
+    assert fails(check, source, "<p>Bonjour</p>", "Different XML tags")
+    assert fails(check, source, source.replace("hint", "other"))
+
+
+@mark.parametrize("declaration", ['<?xml version="1.0"?>', "<!DOCTYPE p>"])
+def test_xmltags_preserves_document_prolog_position(declaration: str) -> None:
+    check = checks.StandardChecker().xmltags
+    source = f"{declaration}<p>Hello</p>"
+    assert passes(check, source, f"{declaration}<p>Bonjour</p>")
+    assert fails(check, source, f"<p>Bonjour</p>{declaration}", "Different XML tags")
+    assert passes(
+        check,
+        f"{declaration}<p><a/><b/></p>",
+        f"{declaration}<p><b/><a/></p>",
+    )
+
+
 def test_xmltags_reordering_preserves_implicit_html_parents() -> None:
     check = checks.StandardChecker().xmltags
     source = '<ul><li id="a"><b>x</b><li id="b">y</ul>'

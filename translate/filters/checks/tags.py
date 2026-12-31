@@ -33,10 +33,12 @@ property_re = re.compile(
     rf"""\s({_name}+)\s*=\s*((\\?".*?\\?")|(\\?'.*?\\?'))""", re.DOTALL
 )
 
-# Comments and CDATA have their own terminators. In ordinary tags, a quoted >
-# belongs to an attribute value.
+# Comments, CDATA and processing instructions have their own terminators.
+# Only ordinary tags need attribute quoting to protect a literal >.
 tag_re = re.compile(
-    r"""<!--.*?-->|<!\[CDATA\[.*?\]\]>|<(?:[^<>"']|"[^"]*"|'[^']*')+>""", re.DOTALL
+    r"<!--.*?-->|<!\[CDATA\[.*?\]\]>|<\?.*?\?>|"
+    r"""<(?:[^<>"']|"[^"]*"|'[^']*')+>""",
+    re.DOTALL,
 )
 
 TagProperty = tuple[str | None, str | None, str | None]
@@ -108,6 +110,9 @@ def tagproperties(matches: list[str], ignore: list[TagProperty]) -> list[TagProp
         if match.startswith("<![CDATA["):
             properties.append(("![CDATA[", None, None))
             continue
+        if match.startswith(("<?", "<!")):
+            properties.append((match, None, None))
+            continue
         tag = tagname(match)
         properties += [(tag, None, None)]
         # Now we isolate the attribute pairs.
@@ -127,17 +132,21 @@ def match_reordered_tags(source: list[_Tag], target: list[_Tag]) -> bool:
     if source == target:
         return True
 
-    subtrees: dict[tuple[_Tag, tuple[int, ...]], int] = {}
+    subtrees: dict[tuple[_Tag, tuple[int, ...], int | None], int] = {}
 
     def signature(tags: list[_Tag]) -> tuple[int, ...] | None:
         # Walk backwards to match closing tags while treating void elements
         # and self-closing tags as leaves.
         nodes: list[int] = []
         closing_tags: list[tuple[str, int]] = []
-        for tag in reversed(tags):
+        for index, tag in enumerate(reversed(tags)):
             name = tag[0][0] or ""
             children: list[int] = []
-            if name.startswith("/"):
+            position = None
+            if name.startswith(("<?", "<!")):
+                # Declarations and processing instructions must stay in place.
+                position = index
+            elif name.startswith("/"):
                 closing_tags.append((name[1:], len(nodes)))
             elif closing_tags and name == closing_tags[-1][0]:
                 _, start = closing_tags.pop()
@@ -153,7 +162,7 @@ def match_reordered_tags(source: list[_Tag], target: list[_Tag]) -> bool:
 
             # Word order can change in translation. Sort siblings, keeping each
             # element's full name, attributes and descendants together.
-            subtree = (tag, tuple(sorted(children)))
+            subtree = (tag, tuple(sorted(children)), position)
             nodes.append(subtrees.setdefault(subtree, len(subtrees)))
 
         # A stray closing tag also makes the structure ambiguous.
