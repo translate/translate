@@ -63,9 +63,13 @@ Here are some examples that demonstrate the usefulness of poconflict ::
 
 This extracts messages from the PO files in the *xhosa* directory and places
 PO report files in *conflicts*. By default related conflicts are grouped by
-their longest word. Use ``--per-string`` to keep every complete conflicting
-string in a separate report. Reports in that mode are numbered in sorted
-order to distinguish strings with similar filenames. We are working with
+their longest word; punctuation inside that word is kept in the report name
+(``Z-A`` becomes ``z-a.po`` with ``-I``), other filename-unsafe characters
+are replaced by ``_`` (``N/A`` becomes ``n_a.po``), and names are truncated
+to 48 characters with a numeric suffix on collision. Use ``--per-string``
+to keep every complete conflicting string in a separate report. Reports in
+that mode are numbered in sorted order to distinguish strings with similar
+filenames. We are working with
 OpenOffice files and we therefore use the tilde (*~*) as the accelerator marker
 (with this set *F~ile* is considered the same as *~File*).  We are also
 ignoring the case of the message using :opt:`-I` (thus *File* is considered the
