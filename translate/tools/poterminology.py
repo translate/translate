@@ -420,8 +420,7 @@ class TerminologyExtractor:
         termitems = list(terms.values())
         if sortorders is None:
             sortorders = self.sortorders_default
-        while len(sortorders) > 0:
-            order = sortorders.pop()
+        for order in reversed(sortorders):
             if order == "frequency":
                 termitems.sort(key=itemgetter(0), reverse=True)
             elif order == "dictionary":

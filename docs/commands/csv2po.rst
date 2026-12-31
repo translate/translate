@@ -125,6 +125,16 @@ In case the CSV file has the columns in a different order you may use
 ``--columnorder``.
 
 
+To review an English-to-Persian translation, export the PO file as CSV::
+
+  po2csv fa.po review.csv
+
+Open ``review.csv`` in a CSV viewer. Compare the ``source`` and ``target``
+columns. For example, if the source contains ``£175.50`` and the target
+contains ``£۱۵۷٫۵۰`` (£157.50), the amount has changed. Use the
+``location`` column to find the source reference in ``fa.po`` and correct
+the translation there.
+
 .. _csv2po#bugs:
 
 Bugs
