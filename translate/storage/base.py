@@ -1572,6 +1572,10 @@ class TranslationStore(Generic[U]):
         """
         Try to detect a file encoding from `text`, using either the chardet lib
         or by trying to decode the file.
+
+        With automatic detection, text with non-ASCII characters is read as
+        UTF-8 if it is valid UTF-8 without NUL bytes. Set the encoding of the
+        store to read it in a different one.
         """
         if not default_encodings:
             default_encodings = ["utf-8"]

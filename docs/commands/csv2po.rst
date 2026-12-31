@@ -117,6 +117,11 @@ to UTF-8 and place the correctly encoded files in *po*.  We use the templates
 found in *pot* to ensure that we preserve formatting and other data.  Note that
 UTF-8 is the only available destination encoding.
 
+Without ``--charset`` the encoding is detected. A file with non-ASCII
+characters is read as UTF-8 if it is valid UTF-8 without NUL bytes. Otherwise
+the encoding is guessed. Specify the encoding if a file is read in the wrong
+one.
+
 ::
 
   csv2po --columnorder=location,target,source fr.csv fr.po
