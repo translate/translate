@@ -191,6 +191,25 @@ class TestConflictOptionParser:
         result = self.run_conflicts([file1, file2], ignorecase=False)
         assert sorted(result) == ["CON-2.po", "Foo.po", "foo-2.po"]
 
+    def test_many_reports_sharing_a_stem_get_sequential_suffixes(self, tmp_path):
+        # Keys differing only past the 48-char truncation all share one
+        # stem; suffixes must stay sequential (and allocation must not
+        # restart probing at 2 for every report).
+        parser = make_parser()
+        parser.textmap = {}
+        parser.conflictmap = {}
+        for i in range(50):
+            source = f"{'a' * 48}{i}"
+            unit = po.pounit(source)
+            unit.target = "x"
+            parser.conflictmap[source] = [("x", unit, "f.po")]
+        options, _ = parser.parse_args(["-o", str(tmp_path)])
+        parser.outputconflicts(options)
+        names = {path.name for path in tmp_path.glob("*.po")}
+        assert names == {f"{'a' * 48}.po"} | {
+            f"{'a' * 48}-{i}.po" for i in range(2, 51)
+        }
+
     def test_long_reduced_keys_are_truncated_without_overwriting(self):
         long_a = "https://example.com/" + "a" * 60
         long_b = "https://example.com/" + "a" * 59 + "b"

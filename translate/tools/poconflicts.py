@@ -238,6 +238,9 @@ class ConflictOptionParser(optrecurse.RecursiveOptionParser):
             *(f"com{i}" for i in range(1, 10)),
             *(f"lpt{i}" for i in range(1, 10)),
         }
+        # Next suffix to try per stem: restarting at 2 for every report
+        # sharing a stem makes filename allocation quadratic.
+        next_suffix = {}
         for position, (source, translations) in enumerate(conflicts, 1):
             if per_string:
                 # A numeric prefix prevents collisions between similar names
@@ -249,12 +252,15 @@ class ConflictOptionParser(optrecurse.RecursiveOptionParser):
                 stem = "".join(c if c.isalnum() or c in "-_" else "_" for c in source)[
                     :48
                 ]
-                candidate, suffix = stem, 2
                 # Casefold: Foo/foo must not overwrite each other on
                 # case-insensitive filesystems.
-                while candidate.casefold() in used_stems:
-                    candidate = f"{stem}-{suffix}"
+                suffix = next_suffix.get(stem.casefold(), 1)
+                while True:
+                    candidate = stem if suffix == 1 else f"{stem}-{suffix}"
                     suffix += 1
+                    if candidate.casefold() not in used_stems:
+                        break
+                next_suffix[stem.casefold()] = suffix
                 stem = candidate
                 used_stems.add(stem.casefold())
             fulloutputpath = os.path.join(options.output, f"{stem}{os.extsep}po")
