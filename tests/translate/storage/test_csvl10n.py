@@ -263,6 +263,9 @@ GENERAL@2|Notes,"cable, motor, switch"
             "Valitse päivämäärä",
             "Poista kaikki",
         ]
+        # The values are written with quotes
+        output = bytes(store).replace(b'"', b"")
+        assert output == content.replace("\n", "\r\n").encode(encoding)
 
     def test_corrupt(self) -> None:
         store = self.StoreClass()
