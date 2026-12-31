@@ -601,7 +601,28 @@ class TestTSfile(test_base.TestTranslationStore):
         assert store.units[1].getlocations() == ["main.cpp:12"]
 
     def test_serialize_hook_without_trailing_newline(self) -> None:
-        """serialize_hook must terminate when treestring ends with '>'."""
+        """serialize_hook must terminate when treestring ends with '>' or lacks '>'."""
         store = ts.tsfile()
         result = store.serialize_hook("<TS><source>a'b\"c</source></TS>")
         assert result == b"<TS><source>a&apos;b&quot;c</source></TS>"
+        assert store.serialize_hook("<TS>a'b") == b"<TS>a&apos;b"
+        assert store.serialize_hook("<unclosed") == b"<unclosed"
+
+    def test_relative_location_after_non_numeric_line(self) -> None:
+        """Relative line offsets after non-numeric lines fall back to offset 0."""
+        tsstr = """<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="fr">
+<context>
+    <name>Main</name>
+    <message>
+        <location filename="main.cpp" line="abc"/>
+        <location line="+2"/>
+        <source>First</source>
+        <translation>Premier</translation>
+    </message>
+</context>
+</TS>
+"""
+        store = ts.tsfile.parsestring(tsstr)
+        assert store.units[0].getlocations() == ["main.cpp:abc", "main.cpp:2"]
