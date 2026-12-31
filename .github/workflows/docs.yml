@@ -2,10 +2,13 @@ name: Docs
 
 on:
   push:
-    branches-ignore:
-    - renovate/**
-    - dependabot/**
+    branches:
+    - master
   pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -25,7 +28,7 @@ jobs:
         python-version: 3.15
     - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
-        version: 0.13.15
+        version: 0.14.0
     - name: Install apt dependencies
       run: |
         sudo apt-get update

@@ -2,9 +2,8 @@ name: Distribution
 
 on:
   push:
-    branches-ignore:
-    - renovate/**
-    - dependabot/**
+    branches:
+    - master
     tags:
     - '*'
   pull_request:
@@ -28,7 +27,7 @@ jobs:
     - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
         enable-cache: false
-        version: 0.13.15
+        version: 0.14.0
     - name: Install apt dependencies
       run: |
         sudo apt-get update
@@ -75,7 +74,7 @@ jobs:
     - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
         enable-cache: false
-        version: 0.13.15
+        version: 0.14.0
     - name: Install apt dependencies
       run: |
         sudo apt-get update
@@ -108,7 +107,7 @@ jobs:
         uv pip install dist/translate_toolkit*.whl
         moz2po --help
         python ./test-ttk-release-whl/lib/python*/site-packages/translate/lang/identify.py README.rst
-    - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+    - uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
       with:
         name: setup
         token: ${{ secrets.CODECOV_TOKEN }} # zizmor: ignore[secrets-outside-env]

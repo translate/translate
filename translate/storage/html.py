@@ -862,6 +862,8 @@ class htmlfile(html.parser.HTMLParser, base.TranslationStore):
             if attrvalue is None:
                 attr_strings.append(f" {attrname}")
             else:
+                # The parser decodes &quot; and accepts quotes inside of '...'
+                attrvalue = attrvalue.replace('"', "&quot;")
                 attr_strings.append(f' {attrname}="{attrvalue}"')
         return f"<{tag}{''.join(attr_strings)}{' /' if startend else ''}>"
 

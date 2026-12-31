@@ -35,7 +35,12 @@ logger = logging.getLogger(__name__)
 class resx2po:
     """Convert a RESX file to a PO file for handling translation."""
 
-    def convert_store(self, input_store, duplicatestyle="msgctxt"):
+    def __init__(self, *, monolingual: bool = False) -> None:
+        self.monolingual = monolingual
+
+    def convert_store(
+        self, input_store, duplicatestyle="msgctxt", *, blankmsgstr: bool = False
+    ):
         """Converts a RESX file to a PO file."""
         output_store = po.pofile()
         output_header = output_store.init_headers(
@@ -43,13 +48,18 @@ class resx2po:
         )
         output_header.addnote(f"extracted from {input_store.filename}", "developer")
         for input_unit in input_store.units:
-            if input_unit.istranslatable():
-                output_unit = self.convert_unit(input_unit, "developer")
-                if output_unit is not None:
-                    # Split out translator & dev comments before adding them
-                    self.split_comments(output_unit, output_unit)
+            if not self.monolingual and not input_unit.istranslatable():
+                continue
+            output_unit = self.convert_unit(
+                input_unit, "developer", monolingual=self.monolingual
+            )
+            if output_unit is None:
+                continue
+            if self.monolingual and not blankmsgstr:
+                output_unit.target = input_unit.source or ""
 
-                    output_store.addunit(output_unit)
+            self.split_comments(output_unit, output_unit)
+            output_store.addunit(output_unit)
 
         output_store.removeduplicates(duplicatestyle)
         return output_store
@@ -69,7 +79,11 @@ class resx2po:
 
         input_store.makeindex()
         for template_unit in template_store.units:
-            origpo = self.convert_unit(template_unit, "developer")
+            origpo = self.convert_unit(
+                template_unit, "developer", monolingual=self.monolingual
+            )
+            if self.monolingual and origpo is None:
+                continue
 
             # try and find a translation of the same name...
             template_unit_name = "".join(template_unit.getlocations())
@@ -108,7 +122,7 @@ class resx2po:
                 origpo.addnote(devcomment.strip(), origin="developer", position="merge")
 
     @staticmethod
-    def convert_unit(input_unit, commenttype):
+    def convert_unit(input_unit, commenttype, *, monolingual: bool = False):
         """
         Converts a RESX unit to a PO unit
         @return: None if empty or not for translation.
@@ -116,9 +130,13 @@ class resx2po:
         if input_unit is None:
             return None
 
+        name = input_unit.getid()
+        if monolingual and not name:
+            return None
+
         output_unit = po.pounit(encoding="UTF-8")
-        output_unit.addlocation(input_unit.getid())
-        output_unit.source = input_unit.source
+        output_unit.addlocation(name)
+        output_unit.source = name if monolingual else input_unit.source
         output_unit.addnote(input_unit.getnotes("developer"), "developer")
         output_unit.target = ""
 
@@ -132,12 +150,13 @@ def convert_resx(
     pot=False,
     duplicatestyle="msgctxt",
     filter=None,
+    monolingual: bool = False,
 ) -> int:
     input_store = resx.RESXFile(input_file)
-    convertor = resx2po()
+    convertor = resx2po(monolingual=monolingual)
     if template_file is None:
         output_store = convertor.convert_store(
-            input_store, duplicatestyle=duplicatestyle
+            input_store, duplicatestyle=duplicatestyle, blankmsgstr=pot
         )
     else:
         template_store = resx.RESXFile(template_file)
@@ -166,9 +185,16 @@ def main(argv=None) -> None:
         help="leaves to extract e.g. 'name,desc': (default: extract everything)",
         metavar="FILTER",
     )
+    parser.add_option(
+        "--monolingual",
+        action="store_true",
+        default=False,
+        help="use resource names as msgids and resource values as msgstrs",
+    )
     parser.add_duplicates_option()
     parser.passthrough.append("pot")
     parser.passthrough.append("filter")
+    parser.passthrough.append("monolingual")
     parser.run(argv)
 
 
