@@ -1102,6 +1102,45 @@ key=value
         prop_store = self.propparse("key\\")
         assert [(unit.name, unit.source) for unit in prop_store.units] == [("key", "")]
 
+        prop_store = self.propparse("a\\\n  b\\\n\\\n#c\\\n= value\nother=x\n")
+        assert [(unit.name, unit.source) for unit in prop_store.units] == [
+            ("ab#c", "value"),
+            ("other", "x"),
+        ]
+
+    @mark.parametrize("prefix", ["\\\n", "  \\\n", "\\\n\\\n"])
+    def test_fullspec_line_continuation_without_key(self, prefix: str) -> None:
+        """The line after a lone continuation can be a comment, blank or an entry."""
+        prop_store = self.propparse(f"{prefix}#comment=value\nreal=ok\n")
+        assert [
+            (unit.name, unit.source, unit.comments) for unit in prop_store.units
+        ] == [("real", "ok", ["#comment=value"])]
+        assert bytes(prop_store).decode() == "#comment=value\nreal=ok\n"
+
+        for rest in ("\nreal=ok\n", "    real=ok\n"):
+            prop_store = self.propparse(prefix + rest)
+            assert [
+                (unit.name, unit.source) for unit in prop_store.units if unit.name
+            ] == [("real", "ok")]
+
+    def test_fullspec_key_with_many_line_continuations(self) -> None:
+        """Each line is searched for a delimiter once, however long the key is."""
+        prop_store = properties.propfile(personality="java")
+        searched = []
+
+        class CountingDialect(properties.DialectJava):
+            @classmethod
+            def find_delimiter(cls, line: str) -> tuple[str | None, int]:
+                searched.append(len(line))
+                return super().find_delimiter(line)
+
+        prop_store.personality = CountingDialect
+        prop_store.parse(b"abcd\\\n" * 100 + b"=value\n")
+        assert [(unit.name, unit.source) for unit in prop_store.units] == [
+            ("abcd" * 100, "value")
+        ]
+        assert sum(searched) < 1000
+
     def test_fullspec_key_without_value(self) -> None:
         """A key can have no value in which case the value is the empty string."""
         prop_source = "cheeses"
