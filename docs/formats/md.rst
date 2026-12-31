@@ -33,6 +33,12 @@ Conformance
   (``\n``). When writing Markdown, po2md may serialize that newline as a
   backslash hard break.
 
+* A paragraph consisting only of abbreviation definitions, such as
+  ``*[HTML]: Hyper Text Markup Language``, is extracted as one translation
+  unit per expansion. The ``*[HTML]:`` label is preserved as-is and each
+  definition stays on its own line instead of being reflowed into a single
+  paragraph.
+
 * Does not translate embedded HTML.
 
 * Does not perform any checks that the translated text has the same formatting

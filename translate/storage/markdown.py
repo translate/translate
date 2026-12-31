@@ -817,10 +817,12 @@ class TranslatingMarkdownRenderer:
         start, end = node.map
         match node.type:
             case "paragraph":
-                self._current_docpath = self._build_docpath("p")
+                docpath = self._build_docpath("p")
+                self._current_docpath = docpath
                 source = node[0].content
                 if definitions := _abbreviation_definitions(source):
-                    for prefix, expansion in definitions:
+                    for index, (prefix, expansion) in enumerate(definitions, 1):
+                        self._current_docpath = f"{docpath}/abbr[{index}]"
                         yield prefix + " ".join(self.span_to_lines(expansion, None))
                 else:
                     yield from self.span_to_lines(source, max_line_length)

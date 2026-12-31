@@ -160,6 +160,11 @@ def test_abbreviation_definitions_keep_separate_lines() -> None:
         "Hyper Text Markup Language",
         "Consortium",
     ]
+    assert [unit.getdocpath() for unit in store.units] == [
+        "p[1]",
+        "p[2]/abbr[1]",
+        "p[2]/abbr[2]",
+    ]
 
 
 def test_abbreviation_like_line_in_prose_still_wraps() -> None:
