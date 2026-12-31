@@ -1249,11 +1249,11 @@ msgstr "Monde"
         latin1 = (
             b'msgid ""\nmsgstr ""\n'
             b'"Content-Type: text/plain; charset=ISO-8859-1\\n"\n\n'
-            b'msgid "coffee"\nmsgstr "caf\xe9"\n'
+            b'msgid "summer"\nmsgstr "\xe9t\xe9"\n'
         )
         store = self.poparse(latin1)
         assert store.encoding == "ISO-8859-1"
-        assert store.units[1].target == "café"
+        assert store.units[1].target == "été"
 
         latin2 = (
             b'msgid ""\nmsgstr ""\n'
