@@ -2,9 +2,8 @@ name: Pre-commit check
 
 on:
   push:
-    branches-ignore:
-    - renovate/**
-    - dependabot/**
+    branches:
+    - master
   pull_request:
 
 permissions:
