@@ -2655,7 +2655,7 @@ def _leftoverrole(char: str) -> str:
 # The exploration of alternative pairing readings is bounded: a
 # comparison with a side whose readings cannot be enumerated
 # within the budget is judged by the counts the check used before
-# the pairing comparison existed (see _pairing_matches). The
+# the pairing comparison existed (see _pairing_verdict). The
 # budget is a cost bound, not a second semantics, and it is what
 # keeps a text of hundreds of pairs anywhere near the greedy
 # scan's cost.
@@ -9095,16 +9095,6 @@ def _degrades_to_counts(
     return False
 
 
-def _pairing_matches(str1_naked: str, str2_naked: str) -> bool:
-    """Whether the target's marks admit the source's pairing structure."""
-    return _pairing_verdict(
-        _pairing_signatures(str1_naked, repair=True),
-        _pairing_signatures(str2_naked, repair=False),
-        str1_naked,
-        str2_naked,
-    )
-
-
 def _pairing_verdict(
     source_signatures: set[tuple[tuple[int, ...], tuple[str, ...]]] | None,
     target_signatures: set[tuple[tuple[int, ...], tuple[str, ...]]] | None,
@@ -9708,17 +9698,27 @@ class StandardChecker(TranslationChecker):
         # and letting it trigger this one would judge single
         # quoting by marks it does not govern.
         stripped = self.filterxml(source)
-        source_naked = filtercurlyapostrophes(stripped)
-        str1_naked = filtercurlyapostrophes(self.config.lang.punctranslate(stripped))
+        # The gate is settled before the naked texts are made:
+        # each of them costs a full reading of the marks, and
+        # the comparison below is the only place that reads
+        # them, so a text the gate refuses must not pay for
+        # them — the default checker among them, where the
+        # comparison never runs. The gate's detection does
+        # not filter the converted text either:
+        # filtercurlyapostrophes() only removes ’ characters,
+        # which cannot change the counts of « and » the
+        # detection compares, so the conversion alone
+        # decides it.
         if (
             guillemets_created(
                 _guillemet_gate_text(source), self.config.lang.punctranslate
             )
             and str2.count("'") > self.filterxml(str2).count("'")
-        ) or guillemets_created(
-            stripped,
-            lambda text: filtercurlyapostrophes(self.config.lang.punctranslate(text)),
-        ):
+        ) or guillemets_created(stripped, self.config.lang.punctranslate):
+            source_naked = filtercurlyapostrophes(stripped)
+            str1_naked = filtercurlyapostrophes(
+                self.config.lang.punctranslate(stripped)
+            )
             # The single quotes in the source became guillemets, so a
             # translation using double quotes instead has the same
             # number of single quotes as the converted source (none)
@@ -9753,7 +9753,7 @@ class StandardChecker(TranslationChecker):
             # marks only scan differently because a mark was read
             # as a closer where it can open a backwards pair: the
             # two readings are the same quotation structure (see
-            # _pairing_matches), whether the difference is a pair
+            # _pairing_verdict), whether the difference is a pair
             # nested in the mirror direction or two half pairs the
             # source left over that the target renders paired.
             str2_naked = filtercurlyapostrophes(self.filterxml(str2))
