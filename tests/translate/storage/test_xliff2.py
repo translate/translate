@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import cast
 
 import pytest
@@ -5,6 +6,8 @@ import pytest
 from translate.storage import xliff2
 
 from . import test_base
+
+ALTERNATE_NAMESPACE = "urn:example:xliff"
 
 
 class TestXLIFF2Unit(test_base.TestTranslationUnit):
@@ -31,6 +34,20 @@ class TestXLIFF2Unit(test_base.TestTranslationUnit):
         unit.removenotes(origin="translator")
         translator_notes = unit.getnotes(origin="translator")
         assert translator_notes == ""
+
+    @pytest.mark.parametrize(
+        "copy_unit",
+        [xliff2.Xliff2Unit.copy, xliff2.Xliff2Unit.buildfromunit],
+        ids=["copy", "buildfromunit"],
+    )
+    def test_copy_preserves_notes(
+        self, copy_unit: Callable[[xliff2.Xliff2Unit], xliff2.Xliff2Unit]
+    ) -> None:
+        """Preserve notes added to a fresh unit through both copy entry points."""
+        unit = xliff2.Xliff2Unit("Hello")
+        unit.addnote("Test note", origin="translator")
+
+        assert copy_unit(unit).getnotes(origin="translator") == "Test note"
 
     def test_id_management(self) -> None:
         """Test unit id management."""
@@ -586,6 +603,284 @@ class TestXLIFF2file(test_base.TestTranslationStore):
   <file id="f1">
     <unit>
       <segment xml:space="preserve"><source>source</source>
+      </segment>
+    </unit>
+  </file>
+</xliff>
+"""
+        )
+
+    def test_unit_notes(self) -> None:
+        """Test that notes are read from and written to the unit."""
+        xliff2_content = b"""<?xml version="1.0" encoding="UTF-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:2.0" version="2.0" srcLang="en" trgLang="de">
+  <file id="f1">
+    <unit id="greeting">
+      <notes>
+        <note category="description">Shown on the start page.</note>
+      </notes>
+      <segment>
+        <source>Hello</source>
+      </segment>
+    </unit>
+  </file>
+</xliff>
+"""
+        store = xliff2.Xliff2File.parsestring(xliff2_content)
+        unit = store.units[0]
+        assert unit.getnotes() == "Shown on the start page."
+        assert unit.getnotes(origin="description") == "Shown on the start page."
+
+        unit.addnote("Added note", origin="translator")
+        assert unit.getnotes() == "Shown on the start page.\nAdded note"
+        assert bytes(store).decode() == xliff2_content.decode().replace(
+            "</note>\n",
+            '</note>\n        <note category="translator">Added note</note>\n',
+        )
+
+        unit.removenotes(origin="translator")
+        assert bytes(store) == xliff2_content
+
+        unit.removenotes()
+        assert not unit.getnotes()
+        assert (
+            bytes(store).decode()
+            == """<?xml version="1.0" encoding="UTF-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:2.0" version="2.0" srcLang="en" trgLang="de">
+  <file id="f1">
+    <unit id="greeting">
+      <segment>
+        <source>Hello</source>
+      </segment>
+    </unit>
+  </file>
+</xliff>
+"""
+        )
+
+    def test_add_note_after_extensions(self) -> None:
+        """Test that new notes follow extensions and precede original data."""
+        xliff2_content = b"""<?xml version="1.0" encoding="UTF-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:2.0" xmlns:mda="urn:oasis:names:tc:xliff:metadata:2.0" version="2.0" srcLang="en" trgLang="de">
+  <file id="f1">
+    <unit id="greeting">
+      <mda:metadata>
+        <mda:metaGroup>
+          <mda:meta type="screen">start</mda:meta>
+        </mda:metaGroup>
+      </mda:metadata>
+      <originalData>
+        <data id="d1">&lt;br/&gt;</data>
+      </originalData>
+      <segment>
+        <source>Hello</source>
+      </segment>
+    </unit>
+  </file>
+</xliff>
+"""
+        store = xliff2.Xliff2File.parsestring(xliff2_content)
+        store.units[0].addnote("Added note")
+        assert bytes(store).decode() == xliff2_content.decode().replace(
+            "      <originalData>\n",
+            "      <notes>\n"
+            "        <note>Added note</note>\n"
+            "      </notes>\n"
+            "      <originalData>\n",
+        )
+
+        store.units[0].removenotes()
+        assert bytes(store) == xliff2_content
+
+    def test_notes_shared_by_segments(self) -> None:
+        """Test that all segments of a unit share its notes."""
+        xliff2_content = b"""<?xml version="1.0" encoding="UTF-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:2.0" version="2.0" srcLang="en" trgLang="de">
+  <file id="f1">
+    <unit id="greeting">
+      <segment id="s1">
+        <source>Hello.</source>
+      </segment>
+      <segment id="s2">
+        <source>Welcome.</source>
+      </segment>
+    </unit>
+  </file>
+</xliff>
+"""
+        store = xliff2.Xliff2File.parsestring(xliff2_content)
+        store.units[1].addnote("Applies to the whole unit")
+        assert store.units[0].getnotes() == "Applies to the whole unit"
+        assert store.units[1].getnotes() == "Applies to the whole unit"
+        assert bytes(store).decode() == xliff2_content.decode().replace(
+            '      <segment id="s1">\n',
+            "      <notes>\n"
+            "        <note>Applies to the whole unit</note>\n"
+            "      </notes>\n"
+            '      <segment id="s1">\n',
+        )
+
+    @pytest.mark.parametrize(
+        "copy_unit",
+        [xliff2.Xliff2Unit.copy, xliff2.Xliff2Unit.buildfromunit],
+        ids=["copy", "buildfromunit"],
+    )
+    @pytest.mark.parametrize(
+        ("source_namespace", "destination_namespace"),
+        [
+            (xliff2.Xliff2File.namespace, xliff2.Xliff2File.namespace),
+            (ALTERNATE_NAMESPACE, ALTERNATE_NAMESPACE),
+            (ALTERNATE_NAMESPACE, xliff2.Xliff2File.namespace),
+            (xliff2.Xliff2File.namespace, ALTERNATE_NAMESPACE),
+        ],
+        ids=["default", "alternate", "to-default", "to-alternate"],
+    )
+    def test_copy_preserves_parsed_unit_notes(
+        self,
+        copy_unit: Callable[[xliff2.Xliff2Unit], xliff2.Xliff2Unit],
+        source_namespace: str,
+        destination_namespace: str,
+    ) -> None:
+        """Keep shared notes and their attributes when exporting a copied segment."""
+        xliff2_content = f"""<?xml version="1.0" encoding="UTF-8"?>
+<xliff xmlns="{source_namespace}" version="2.0" srcLang="en" trgLang="de">
+  <file id="f1">
+    <unit id="greeting">
+      <notes>
+        <note id="n1" category="description" appliesTo="source" priority="2">Shared note</note>
+      </notes>
+      <segment id="s1">
+        <source>Hello.</source>
+      </segment>
+      <segment id="s2">
+        <source>Welcome.</source>
+        <target>Willkommen.</target>
+      </segment>
+    </unit>
+  </file>
+</xliff>
+""".encode()
+        store = xliff2.Xliff2File.parsestring(xliff2_content)
+        copied = copy_unit(store.units[1])
+        assert copied.source == "Welcome."
+        assert copied.target == "Willkommen."
+        assert copied.getnotes(origin="description") == "Shared note"
+        copied.setid("copy::s2")
+        destination = xliff2.Xliff2File.parsestring(
+            f'<xliff xmlns="{destination_namespace}" version="2.0" srcLang="en" trgLang="de">'
+            '<file id="f1"/></xliff>'
+        )
+        destination.addunit(copied)
+
+        reparsed_store = xliff2.Xliff2File.parsestring(bytes(destination))
+        assert len(reparsed_store.units) == 1
+        reparsed = reparsed_store.units[0]
+        assert reparsed.getunitelement().tag == reparsed.namespaced("unit")
+        assert reparsed.getid() == "copy::s2"
+        assert reparsed.source == "Welcome."
+        assert reparsed.target == "Willkommen."
+        assert reparsed.getnotes(origin="description") == "Shared note"
+        note = reparsed.getunitelement().find(
+            f"{reparsed.namespaced('notes')}/{reparsed.namespaced('note')}"
+        )
+        assert note is not None
+        assert dict(note.attrib) == {
+            "id": "n1",
+            "category": "description",
+            "appliesTo": "source",
+            "priority": "2",
+        }
+
+        copied.removenotes()
+        assert not copied.getnotes()
+        assert bytes(store) == xliff2_content
+
+    def test_add_unit_with_note(self) -> None:
+        xliff2_content = b"""<?xml version="1.0" encoding="UTF-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:2.0" version="2.0" srcLang="en" trgLang="fr">
+  <file id="f1">
+  </file>
+</xliff>
+"""
+        store = xliff2.Xliff2File.parsestring(xliff2_content)
+        unit = self.StoreClass.UnitClass("source")
+        unit.addnote("Note")
+        store.addunit(unit)
+        assert (
+            bytes(store).decode()
+            == """<?xml version="1.0" encoding="UTF-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:2.0" version="2.0" srcLang="en" trgLang="fr">
+  <file id="f1">
+    <unit>
+      <notes>
+        <note>Note</note>
+      </notes>
+      <segment xml:space="preserve"><source>source</source>
+      </segment>
+    </unit>
+  </file>
+</xliff>
+"""
+        )
+
+    def test_add_unit_with_note_in_alternate_namespace(self) -> None:
+        store = xliff2.Xliff2File.parsestring(
+            f'<xliff xmlns="{ALTERNATE_NAMESPACE}" version="2.0" srcLang="en">'
+            '<file id="f1"/></xliff>'
+        )
+        unit = self.StoreClass.UnitClass("source")
+        unit.addnote("Note")
+        store.addunit(unit)
+        unit.setid("new")
+
+        reparsed = xliff2.Xliff2File.parsestring(bytes(store))
+        assert len(reparsed.units) == 1
+        unit = reparsed.units[0]
+        assert unit.getid() == "new"
+        assert unit.source == "source"
+        assert unit.getnotes() == "Note"
+        unit_element = unit.getunitelement()
+        assert unit_element.tag == unit.namespaced("unit")
+        assert [child.tag for child in unit_element] == [
+            unit.namespaced("notes"),
+            unit.namespaced("segment"),
+        ]
+
+    def test_notes_inside_segment(self) -> None:
+        """Test notes that earlier versions wrote inside the segment."""
+        xliff2_content = b"""<?xml version="1.0" encoding="UTF-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:2.0" version="2.0" srcLang="en" trgLang="de">
+  <file id="f1">
+    <unit id="greeting">
+      <notes>
+        <note>Unit note</note>
+      </notes>
+      <segment>
+        <source>Hello</source>
+        <notes>
+          <note>Segment note</note>
+        </notes>
+      </segment>
+    </unit>
+  </file>
+</xliff>
+"""
+        store = xliff2.Xliff2File.parsestring(xliff2_content)
+        unit = store.units[0]
+        assert unit.getnotes() == "Unit note\nSegment note"
+
+        copied = unit.copy()
+        unit.removenotes()
+        assert not unit.getnotes()
+        assert copied.getnotes() == "Unit note\nSegment note"
+        assert (
+            bytes(store).decode()
+            == """<?xml version="1.0" encoding="UTF-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:2.0" version="2.0" srcLang="en" trgLang="de">
+  <file id="f1">
+    <unit id="greeting">
+      <segment>
+        <source>Hello</source>
       </segment>
     </unit>
   </file>
