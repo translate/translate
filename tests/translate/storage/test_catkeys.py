@@ -1,3 +1,5 @@
+from pytest import mark
+
 from translate.storage import catkeys
 
 from . import test_base
@@ -26,6 +28,45 @@ class TestCatkeysUnit(test_base.TestTranslationUnit):
         """Wordfast does not like real newlines."""
         unit = self.UnitClass("One\nTwo")
         assert unit.metadata["source"] == "One\\nTwo"
+
+    @mark.parametrize(
+        ("text", "escaped"),
+        [
+            ("One\nTwo", r"One\nTwo"),
+            ("One\tTwo", r"One\tTwo"),
+            (r"C:\new", r"C:\\new"),
+            ("One\\\nTwo", r"One\\\nTwo"),
+            ('Say "hi"', r"Say \"hi\""),
+        ],
+    )
+    def test_escapes(self, text: str, escaped: str) -> None:
+        """Check that text is escaped and read back the way Haiku does it."""
+        unit = self.UnitClass(text)
+        unit.target = text
+        assert unit.metadata["source"] == unit.metadata["target"] == escaped
+        assert unit.source == unit.target == text
+
+    @mark.parametrize(
+        ("escaped", "text"),
+        [
+            (r"\x41\x42C", "ABC"),
+            (r"One\xe2\x80\xa6", "One…"),
+            (r"C:\\x41", r"C:\x41"),
+            (r"One\rTwo", "One\rTwo"),
+        ],
+    )
+    def test_unescape(self, escaped: str, text: str) -> None:
+        """Check escapes that Haiku reads, but does not write."""
+        unit = self.UnitClass()
+        unit.metadata = {"source": escaped}
+        assert unit.source == text
+
+    def test_unknown_escape(self) -> None:
+        """Haiku drops the backslash before characters that need no escaping."""
+        unit = self.UnitClass()
+        unit.metadata = {"source": r"\"One\"", "target": r"\«Un\»"}
+        assert unit.source == '"One"'
+        assert unit.target == "«Un»"
 
     def test_istranslated(self) -> None:
         unit = self.UnitClass()
@@ -83,3 +124,16 @@ class TestCatkeysFile(test_base.TestTranslationStore):
         # changing a source string should change the fingerprint
         unit1.source = "Auto(no longer default)"
         assert store._compute_fingerprint() != 2766737426
+
+    def test_checksum_escapes(self) -> None:
+        """Tests that the checksum is calculated from the unescaped text."""
+        content = r"""1	german	x-vnd.Example-Escapes	2329910647
+Save	Main window		Speichern
+Open \"%name%\"?\nThe path is C:\\new\t(read-only)	Main window	Keep \"%name%\"	\"%name%\" öffnen?\nDer Pfad ist C:\\new\t(nur lesen)
+""".encode()
+        store = self.StoreClass.parsestring(content)
+        assert (
+            store.units[1].source == 'Open "%name%"?\nThe path is C:\\new\t(read-only)'
+        )
+        assert store.units[1].getnotes() == 'Keep "%name%"'
+        assert bytes(store) == content

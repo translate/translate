@@ -43,13 +43,14 @@ Header
     :class:`CatkeysHeader` provides header management support.
 
 Escaping
-    catkeys seem to escape things like in C++ (strings are just extracted from
-    the source code unchanged, it seems.
+    Backslashes, newlines, tabs and double quotes are escaped with a backslash,
+    like in C++.
 
     Functions allow for :func:`._escape` and :func:`._unescape`.
 """
 
 import csv
+import re
 from io import StringIO
 
 from translate.lang import data
@@ -69,22 +70,40 @@ FIELDNAMES_HEADER_DEFAULTS = {
 }
 """Default or minimum header entries for a catkeys file"""
 
-_unescape_map = {"\\r": "\r", "\\t": "\t", "\\n": "\n", "\\\\": "\\"}
-_escape_map = {value: key for (key, value) in _unescape_map.items()}
-# We don't yet do escaping correctly, just for lack of time to do it.  The
-# current implementation is just based on something simple that will work with
-# investaged files.  The only escapes found were "\n", "\t", "\\n"
+# Haiku writes the first four, see escapeQuotedChars() in PlainTextCatalog.cpp.
+# The csv module cannot write an unescaped carriage return.
+_escape_table = str.maketrans(
+    {"\\": r"\\", "\n": r"\n", "\t": r"\t", '"': r"\"", "\r": r"\r"}
+)
+# Haiku reads these, see parseQuotedChars() in HashMapCatalog.cpp
+_unescape_map = {
+    "a": "\a",
+    "b": "\b",
+    "f": "\f",
+    "n": "\n",
+    "r": "\r",
+    "t": "\t",
+    "v": "\v",
+}
 
 
 def _escape(string):
     if string:
-        string = string.replace(r"\n", r"\\n").replace("\n", "\\n").replace("\t", "\\t")
+        string = string.translate(_escape_table)
     return string
 
 
+def _unescape_match(match):
+    if match[1]:
+        # Every \xNN is a byte, so several of them can form one character
+        return bytes.fromhex(match[1].replace("\\x", "")).decode("utf-8", "replace")
+    # Like Haiku, drop the backslash before any other character
+    return _unescape_map.get(match[2], match[2])
+
+
 def _unescape(string):
-    if string:
-        string = string.replace("\\n", "\n").replace("\\t", "\t").replace(r"\n", r"\\n")
+    if string and "\\" in string:
+        string = re.sub(r"((?:\\x[0-9a-fA-F]{2})+)|\\(.?)", _unescape_match, string)
     return string
 
 
@@ -191,7 +210,7 @@ class CatkeysUnit(base.MetadataTranslationUnit):
 
     def getnotes(self, origin=None):
         if not origin or origin in {"programmer", "developer", "source code"}:
-            return self._metadata_dict.get("comment", "")
+            return _unescape(self._metadata_dict.get("comment", ""))
         return ""
 
     def getcontext(self):
