@@ -223,6 +223,11 @@ def get_comment_end(line: str) -> str | None:
     return None
 
 
+# Characters that Java skips in front of a value. str.lstrip() without arguments
+# would also remove no-break spaces and other Unicode whitespace that belong to the value.
+_VALUE_LEADING_WHITESPACE = " \t\f"
+
+
 def _is_escaped(line: str, pos: int) -> bool:
     """
     Determine whether the character at *pos* in *line* is escaped.
@@ -271,9 +276,7 @@ class Dialect:
         """Encode the string."""
         # FIXME: dialects are a bad idea, not possible for subclasses
         # to override key methods
-        if encoding not in {"utf-8", "utf-16"}:
-            return javapropertiesencode(string or "", encoding)
-        return java_utf8_properties_encode(string or "")
+        return javapropertiesencode(string or "", encoding)
 
     @staticmethod
     def decode(string: str) -> str:
@@ -346,10 +349,19 @@ class Dialect:
         """Strip unneeded characters from the key."""
         return _key_strip(key)
 
-    @staticmethod
-    def value_strip(value: str) -> str:
+    # Whitespace a dialect skips in front of a value. None strips every Unicode
+    # whitespace character; the Java dialects skip only space, tab and form feed.
+    value_leading_whitespace: str | None = _VALUE_LEADING_WHITESPACE
+
+    @classmethod
+    def strip_leading_whitespace(cls, value: str) -> str:
+        """Strip the whitespace this dialect skips in front of a value."""
+        return value.lstrip(cls.value_leading_whitespace)
+
+    @classmethod
+    def value_strip(cls, value: str) -> str:
         """Strip unneeded characters from the value."""
-        return value.lstrip()
+        return value.lstrip(cls.value_leading_whitespace)
 
     @staticmethod
     def is_line_continuation(line: str) -> bool:
@@ -403,7 +415,7 @@ class DialectJavaUtf8(DialectJava):
 
     @staticmethod
     def encode(string, encoding=None):
-        return java_utf8_properties_encode(string or "")
+        return javapropertiesencode(string or "", "utf-8")
 
 
 @register_dialect
@@ -414,7 +426,7 @@ class DialectJavaUtf16(DialectJava):
 
     @staticmethod
     def encode(string, encoding=None):
-        return java_utf8_properties_encode(string or "")
+        return javapropertiesencode(string or "", "utf-16")
 
 
 @register_dialect
@@ -512,9 +524,8 @@ class DialectGwt(DialectJavaUtf8):
     @classmethod
     def encode(cls, string, encoding=None):
         if encoding not in {"utf-8", "utf-16"}:
-            result = javapropertiesencode(string or "")
-        else:
-            result = java_utf8_properties_encode(string or "")
+            encoding = None
+        result = javapropertiesencode(string or "", encoding)
         return result.replace("'", "''")
 
     @classmethod
@@ -554,6 +565,8 @@ class DialectStrings(Dialect):
     hidden_comments = ["/* No comment provided by engineer. */"]
     preserve_blank_lines = True
     skip_key_quote_re = re.compile(r"^NS.*Description$")
+    # The .strings format strips every whitespace character in front of a value.
+    value_leading_whitespace = None
     encode_trans = str.maketrans(
         {
             "\\": "\\\\",
@@ -650,8 +663,9 @@ class DialectStrings(Dialect):
     def value_strip(cls, value: str) -> str:
         """Strip unneeded characters from the value."""
         newvalue = value.rstrip().rstrip(";").rstrip('"')
-        # If string now ends in \ we put back the char that was escaped
-        if newvalue[-1:] == "\\":
+        # If string now ends in an odd number of \ we put back the char that was
+        # escaped, an even number is backslashes escaping each other
+        if is_line_continuation(newvalue):
             newvalue += value[len(newvalue) : len(newvalue) + 1]
         ret = newvalue.lstrip().lstrip('"')
         return ret.replace('\\"', '"')
@@ -1143,6 +1157,8 @@ class DialectJoomla(Dialect):
             '"': '"_QQ_"',
         }
     )
+    # Joomla strips every whitespace character in front of a value.
+    value_leading_whitespace = None
 
     @staticmethod
     def value_strip(value):
@@ -1538,7 +1554,7 @@ class propfile(base.TranslationStore):
 
         state.unit.name = self.personality.key_strip(line[:delimiter_pos])
         value_part = line[delimiter_pos + 1 :]
-        stripped_value = value_part.lstrip()
+        stripped_value = self.personality.strip_leading_whitespace(value_part)
         if self.personality.is_line_continuation(stripped_value):
             state.in_multiline_value = True
             state.unit.value = self.personality.strip_line_continuation(stripped_value)
@@ -1550,7 +1566,7 @@ class propfile(base.TranslationStore):
     def _append_multiline_value(
         self, state: _ParseState, line: str, linenum: int
     ) -> None:
-        state.unit.value += line.lstrip()
+        state.unit.value += self.personality.strip_leading_whitespace(line)
         state.in_multiline_value = self.personality.is_line_continuation(
             state.unit.value
         )
