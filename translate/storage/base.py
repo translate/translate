@@ -1575,6 +1575,17 @@ class TranslationStore(Generic[U]):
         """
         if not default_encodings:
             default_encodings = ["utf-8"]
+
+        # Purposefully accessed the internal _encoding, as encoding is never 'auto'
+        if self._encoding == "auto" and not text.isascii() and b"\0" not in text:
+            # Text in another encoding is hardly ever valid UTF-8, while the
+            # detection can mistake short UTF-8 text for a different encoding.
+            encoding = "utf-8-sig" if text.startswith(codecs.BOM_UTF8) else "utf-8"
+            try:
+                return text.decode(encoding), encoding
+            except UnicodeDecodeError:
+                pass
+
         detected_encoding: EncodingDict
         try:
             # ruff:ignore[import-outside-top-level]
@@ -1597,12 +1608,6 @@ class TranslationStore(Generic[U]):
         encodings = []
         # Purposefully accessed the internal _encoding, as encoding is never 'auto'
         if self._encoding == "auto":
-            if not text.isascii() and b"\0" not in text:
-                # Text in another encoding is hardly ever valid UTF-8, while the
-                # detection can mistake UTF-8 for a different encoding.
-                encodings.append(
-                    "utf-8-sig" if text.startswith(codecs.BOM_UTF8) else "utf-8"
-                )
             if (
                 detected_encoding["encoding"]
                 and detected_encoding["encoding"] not in encodings
