@@ -6,7 +6,8 @@ from io import BytesIO
 
 import pytest
 
-from translate.storage import factory, po, poxliff, wordfast, xliff
+from translate.storage import factory, po, poxliff, wordfast, xliff, xliff2
+from translate.storage.base import ParseError
 
 
 def classname(filename):
@@ -146,6 +147,93 @@ class TestXliffFactory(BaseTestFactory):
 </body>
 </file>
 </xliff>"""
+
+
+class TestXliff2Factory(BaseTestFactory):
+    expected_instance = xliff2.Xliff2File
+    filename = "dummy.xliff"
+    file_content = b"""<?xml version="1.0" encoding="utf-8"?>
+<xliff version="2.0" xmlns="urn:oasis:names:tc:xliff:document:2.0" srcLang="en" trgLang="de">
+<file id="f1">
+  <unit id="u1">
+    <segment>
+      <source>test</source>
+      <target>rest</target>
+    </segment>
+  </unit>
+</file>
+</xliff>"""
+
+
+class TestXliff2NamespaceOnlyFactory(TestXliff2Factory):
+    filename = "dummy.xlf"
+    file_content = TestXliff2Factory.file_content.replace(b'version="2.0" ', b"")
+
+
+@pytest.mark.parametrize("mode", ["path", "binary", "text"])
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        (TestXliffFactory.file_content, xliff.Xliff1File),
+        (
+            TestXliffFactory.file_content.replace(
+                b"<xliff ", b'<!-- <xliff version="2.0"> -->\n<xliff ', 1
+            ),
+            xliff.Xliff1File,
+        ),
+        (
+            TestXliffFactory.file_content.replace(
+                b"<xliff ", b'<xliff xmlns:m="urn:m" m:version="2.0" ', 1
+            ),
+            xliff.Xliff1File,
+        ),
+        (TestXliff2Factory.file_content, xliff2.Xliff2File),
+        (
+            TestXliff2Factory.file_content.replace(
+                b"<xliff ", b"<!-- " + b"x" * 2000 + b" -->\n<xliff ", 1
+            ),
+            xliff2.Xliff2File,
+        ),
+    ],
+    ids=["v1", "v1-comment", "v1-attribute", "v2", "v2-long-comment"],
+)
+def test_xliff_version_from_root(tmp_path, content, expected, mode) -> None:
+    """Only the version of the root element selects the XLIFF parser."""
+    path = tmp_path / "test.xlf"
+    path.write_bytes(content)
+    if mode == "path":
+        store = factory.getobject(str(path))
+    elif mode == "binary":
+        store = factory.getobject(path.open("rb"))
+    else:
+        store = factory.getobject(path.open(encoding="utf-8"))
+    assert type(store) is expected
+    assert len(store.units) == 1
+
+
+def test_xliff_version_decompression_limit(tmp_path, monkeypatch) -> None:
+    """Looking for the root element stays within the decompression limit."""
+    total = 0
+    original_read = GzipFile.read
+
+    def counting_read(self, size=-1):
+        nonlocal total
+        data = original_read(self, size)
+        total += len(data)
+        return data
+
+    content = TestXliff2Factory.file_content
+    path = tmp_path / "test.xlf.gz"
+    with GzipFile(path, "wb") as handle:
+        handle.write(content.replace(b"<xliff ", b" " * 100_000 + b"<xliff ", 1))
+    monkeypatch.setattr(GzipFile, "read", counting_read)
+
+    with pytest.raises(ParseError, match="extraction limit"):
+        factory.getobject(str(path), max_decompressed_bytes=5000)
+    assert total <= 5001
+
+    store = factory.getobject(str(path), max_decompressed_bytes=200_000)
+    assert type(store) is xliff2.Xliff2File
 
 
 class TestPOXliffFactory(BaseTestFactory):
