@@ -113,6 +113,25 @@ msgstr "bad\\" autofocus onfocus=alert(1) x=\\""
         assert '<img alt="bad&quot; autofocus onfocus=alert(1) x=&quot;">' in result
         assert '<img alt="bad" autofocus' not in result
 
+    @pytest.mark.parametrize(
+        "attribute",
+        ['data-map="{&quot;zoom&quot;:4}"', """data-map='{"zoom":4}'"""],
+    )
+    def test_quotes_in_other_attributes(self, attribute) -> None:
+        """Attributes which are not translated must stay valid."""
+        htmlsource = f"""<div {attribute}><p>Our <a {attribute} href="x">map</a></p>
+<img {attribute} alt="The &quot;old&quot; town"></div>"""
+        posource = """#: html:3
+msgid "Our <a data-map=\"{&quot;zoom&quot;:4}\" href=\"x\">map</a>"
+msgstr "Naše <a data-map=\"{&quot;zoom&quot;:4}\" href=\"x\">mapa</a>"
+"""
+        expected = 'data-map="{&quot;zoom&quot;:4}"'
+        assert (
+            self.converthtml(posource, htmlsource)
+            == f"""<div {expected}><p>Naše <a {expected} href="x">mapa</a></p>
+<img {expected} alt="The &quot;old&quot; town"></div>"""
+        )
+
     def test_translated_attribute_entities_are_preserved(self) -> None:
         htmlsource = '<input value="Search &amp; filter">'
         posource = """#: test.html

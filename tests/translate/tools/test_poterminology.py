@@ -25,6 +25,48 @@ class TestPOTerminology:
         filtered_terms = extractor.filter_terms(terms)
         assert filtered_terms[0][0] > filtered_terms[-1][0]
 
+    def test_repeated_filtering_keeps_default_sort_order(self) -> None:
+        """A previous glossary must not change the sort order for the next one."""
+        for _ in range(2):
+            extractor = poterminology.TerminologyExtractor()
+            result = extractor.filter_terms(
+                {
+                    "apple": (1, po.pounit("apple")),
+                    "zebra": (3, po.pounit("zebra")),
+                    "berry": (3, po.pounit("berry")),
+                }
+            )
+            assert [unit.source for _, unit in result] == ["berry", "zebra", "apple"]
+
+    def test_filtering_preserves_requested_sort_order(self) -> None:
+        orders = ["dictionary", "frequency"]
+        extractor = poterminology.TerminologyExtractor()
+        result = extractor.filter_terms(
+            {"zebra": (3, po.pounit("zebra")), "apple": (1, po.pounit("apple"))},
+            sortorders=orders,
+        )
+        assert [unit.source for _, unit in result] == ["apple", "zebra"]
+        assert orders == ["dictionary", "frequency"]
+
+    def test_ignore_obsolete_and_fuzzy_units(self) -> None:
+        current = po.pounit("game")
+        current.target = "spel"
+        obsolete = po.pounit("game")
+        obsolete.target = "parti"
+        obsolete.makeobsolete()
+        fuzzy = po.pounit("game")
+        fuzzy.target = "wedstrijd"
+        fuzzy.markfuzzy()
+        extractor = poterminology.TerminologyExtractor()
+        extractor.processunits([current], "current.po")
+        extractor.processunits([current], "another.po")
+        extractor.processunits([obsolete], "old.po")
+        extractor.processunits([fuzzy], "review.po")
+
+        terms = extractor.extract_terms(inputmin=1, fullmsgmin=1, locmin=1)
+        assert terms["game"][1].target == "spel"
+        assert not terms["game"][1].isfuzzy()
+
     def test_unitinfo_stores_minimal_data(self) -> None:
         """Test that UnitInfo stores minimal data instead of full unit objects."""
         extractor = poterminology.TerminologyExtractor()

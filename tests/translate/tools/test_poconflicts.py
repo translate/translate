@@ -137,3 +137,84 @@ class TestConflictOptionParser:
         # Should not raise KeyError
         result = self.run_conflicts([file1, file2, file3, file4, file5, file6])
         assert len(result) > 0
+
+    def test_punctuated_short_strings_get_separate_files(self):
+        file1 = make_po_bytes([("n/a", "n/a"), ("Z-A", "Z - A"), ("as", "as")])
+        file2 = make_po_bytes([("N/A", "Non disponible"), ("Z-A", "Z-A"), ("as", "en")])
+        result = self.run_conflicts([file1, file2])
+        assert sorted(result) == ["as.po", "n_a.po", "z-a.po"]
+        assert b'msgid "n/a"' in result["n_a.po"]
+        assert b'msgid "Z-A"' in result["z-a.po"]
+        assert b'msgid "as"' in result["as.po"]
+        assert b'msgid "as"' not in result["z-a.po"]
+
+    def test_grouping_strips_edges_and_merges_plurals(self):
+        file1 = make_po_bytes(
+            [
+                ("(hello)", "one"),
+                ("hello", "three"),
+                ("file", "five"),
+                ("files", "seven"),
+                ("x a", "nine"),
+                ("as", "eleven"),
+            ]
+        )
+        file2 = make_po_bytes(
+            [
+                ("(hello)", "two"),
+                ("hello", "four"),
+                ("file", "six"),
+                ("files", "eight"),
+                ("x a", "ten"),
+                ("as", "twelve"),
+            ]
+        )
+        result = self.run_conflicts([file1, file2])
+        assert sorted(result) == ["a.po", "as.po", "file.po", "hello.po"]
+
+    def test_grouping_long_punctuation_runs(self):
+        # Long leading/trailing punctuation must trim to the same key
+        # (and must not be copied character by character).
+        parser = make_parser()
+        parser.conflictmap = {
+            f"{'!' * 100_000}hello{'!' * 100_000}": [("one", None, "a.po")],
+            "hello": [("two", None, "b.po")],
+            "!!!": [("three", None, "c.po")],
+        }
+        grouped = parser.grouped_conflicts()
+        assert list(grouped) == ["hello"]
+        assert len(grouped["hello"]) == 2
+
+    def test_grouped_reports_avoid_reserved_and_case_colliding_names(self):
+        file1 = make_po_bytes([("CON", "one"), ("Foo", "three"), ("foo", "five")])
+        file2 = make_po_bytes([("CON", "two"), ("Foo", "four"), ("foo", "six")])
+        result = self.run_conflicts([file1, file2], ignorecase=False)
+        assert sorted(result) == ["CON-2.po", "Foo.po", "foo-2.po"]
+
+    def test_many_reports_sharing_a_stem_get_sequential_suffixes(self, tmp_path):
+        # Keys differing only past the 48-char truncation all share one
+        # stem; suffixes must stay sequential (and allocation must not
+        # restart probing at 2 for every report).
+        parser = make_parser()
+        parser.textmap = {}
+        parser.conflictmap = {}
+        for i in range(50):
+            source = f"{'a' * 48}{i}"
+            unit = po.pounit(source)
+            unit.target = "x"
+            parser.conflictmap[source] = [("x", unit, "f.po")]
+        options, _ = parser.parse_args(["-o", str(tmp_path)])
+        parser.outputconflicts(options)
+        names = {path.name for path in tmp_path.glob("*.po")}
+        assert names == {f"{'a' * 48}.po"} | {
+            f"{'a' * 48}-{i}.po" for i in range(2, 51)
+        }
+
+    def test_long_reduced_keys_are_truncated_without_overwriting(self):
+        long_a = "https://example.com/" + "a" * 60
+        long_b = "https://example.com/" + "a" * 59 + "b"
+        file1 = make_po_bytes([(long_a, "one"), (long_b, "three")])
+        file2 = make_po_bytes([(long_a, "two"), (long_b, "four")])
+        result = self.run_conflicts([file1, file2])
+        assert len(result) == 2
+        assert sorted(len(name) for name in result) == [51, 53]

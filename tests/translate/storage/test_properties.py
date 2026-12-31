@@ -167,6 +167,22 @@ def test_get_comment_end() -> None:
 class TestPropUnit(test_monolingual.TestMonolingualUnit):
     UnitClass = properties.propunit
 
+    @mark.parametrize("encoding", ["iso-8859-1", "utf-8", "utf-16"])
+    @mark.parametrize(
+        "personality", ["java", "java-utf8", "java-utf16", "flex", "gwt", "xwiki"]
+    )
+    def test_leading_space(self, personality: str, encoding: str) -> None:
+        """Check that a leading space in a value is escaped, as Java skips it."""
+        store = properties.propfile(personality=personality, encoding=encoding)
+        store.parse("key=value\n".encode(encoding))
+        for value in (" Files", "  Files ", " "):
+            store.units[0].source = value
+            assert store.units[0].getoutput() == f"key=\\{value}\n"
+
+            parsed = properties.propfile(personality=personality, encoding=encoding)
+            parsed.parse(bytes(store))
+            assert parsed.units[0].source == value
+
     @mark.parametrize("personality", ["java", "java-utf8"])
     def test_copy_preserves_personality_and_effective_encoding(
         self, personality: str
@@ -941,6 +957,63 @@ key=value
             propunit.target = value
             assert bytes(propfile).decode() == expected
 
+    @mark.parametrize("personality", ["java", "mozilla", "gaia"])
+    def test_leading_nbsp_in_value_is_kept(self, personality) -> None:
+        r"""
+        Only space, tab and form feed are skipped before a value.
+
+        A leading no-break space belongs to the value, so it has to survive a
+        write and parse round trip.
+        """
+        for value in ("\u00a0", "\u00a0abc", "\u2003abc"):
+            propfile = properties.propfile(personality=personality)
+            unit = propfile.addsourceunit(value)
+            unit.name = "key"
+            reparsed = properties.propfile(personality=personality)
+            reparsed.parse(bytes(propfile))
+            assert reparsed.units[0].source == value
+
+        # Plain whitespace in front of the value is still removed
+        encoding = "iso-8859-1" if personality == "java" else "utf-8"
+        propfile = self.propparse(
+            "key = \t \u00a0abc".encode(encoding), personality=personality
+        )
+        assert propfile.units[0].source == "\u00a0abc"
+
+    def test_leading_nbsp_on_continuation_line_is_kept(self) -> None:
+        propfile = self.propparse("key=first\\\n \t\u00a0second", personality="mozilla")
+        assert propfile.units[0].source == "first\u00a0second"
+
+    def test_leading_nbsp_on_first_line_is_kept(self) -> None:
+        """
+        The first line of a continuation keeps a leading no-break space too.
+
+        Only space, tab and form feed are skipped there, so a no-break space at
+        the start of the first line belongs to the value as well.
+        """
+        propfile = self.propparse(
+            "key=\u00a0first\\\n \t\u00a0second", personality="mozilla"
+        )
+        assert propfile.units[0].source == "\u00a0first\u00a0second"
+
+    @mark.parametrize(
+        ("personality", "encoding"),
+        [("strings", "utf-16"), ("strings-utf8", "utf-8")],
+    )
+    def test_vertical_tab_on_continuation_line_is_stripped_for_strings(
+        self, personality, encoding
+    ) -> None:
+        """
+        The .strings dialects strip every whitespace character in front of a value.
+
+        Only the Java dialects skip just space, tab and form feed, so a vertical
+        tab opening a continuation line has to go here and stay there.
+        """
+        propfile = self.propparse(
+            '"key" = "value"\n\x0b;'.encode(encoding), personality=personality
+        )
+        assert propfile.units[0].source == "value"
+
     def test_key_value_delimiters_simple(self) -> None:
         """
         Test that we can handle colon, equals and space delimiter
@@ -1133,6 +1206,22 @@ key=value
         assert propunit.name == "key"
         assert propunit.source == "value\nvalue"
         assert propfile.personality.encode(propunit.source) == r"value\nvalue"
+
+    def test_mac_strings_trailing_backslash(self) -> None:
+        r"""Test a value ending in an escaped backslash, as in "C:\\temp\\"."""
+        propsource = (
+            r""""path" = "C:\\temp\\";
+"quote" = "\\\"";
+"next" = "value";
+"""
+        ).encode("utf-16")
+        propfile = self.propparse(propsource, personality="strings")
+        assert [unit.source for unit in propfile.units] == [
+            "C:\\temp\\",
+            '\\"',
+            "value",
+        ]
+        assert bytes(propfile) == propsource
 
     def test_mac_strings_comments(self) -> None:
         """Test .string comment types."""

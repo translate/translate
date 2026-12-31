@@ -133,22 +133,24 @@ class TxtFile(base.TranslationStore[TxtUnit]):
             for _rule, prere, postre in self.flavour:
                 match = prere.match(line)
                 if match:
+                    if block:
+                        # A marked up line is a block of its own, its markup
+                        # must not move to the text preceding it.
+                        self._add_block(block, block_start_line)
+                        block = []
                     pretext, source = match.groups()
                     postmatch = postre.search(source)
                     if postmatch:
                         posttext = postmatch.group()
                         source = source[: postmatch.start()]
-                    if not block:
-                        block_start_line = current_line
+                    block_start_line = current_line
                     block.append(source)
                     isbreak = True
                     break
             else:
                 isbreak = not line.strip()
             if isbreak and block:
-                unit = self.addsourceunit("\n".join(block))
-                unit._line_number = block_start_line
-                unit.addlocation(f"{self.filename}:{block_start_line}")
+                unit = self._add_block(block, block_start_line)
                 unit.pretext = pretext
                 unit.posttext = posttext
                 pretext = ""
@@ -160,9 +162,14 @@ class TxtFile(base.TranslationStore[TxtUnit]):
                     block_start_line = current_line
                 block.append(line)
         if block:
-            unit = self.addsourceunit("\n".join(block))
-            unit._line_number = block_start_line
-            unit.addlocation(f"{self.filename}:{block_start_line}")
+            self._add_block(block, block_start_line)
+
+    def _add_block(self, block: list[str], start_line: int) -> TxtUnit:
+        """Add the lines of a block of text as a unit."""
+        unit = self.addsourceunit("\n".join(block))
+        unit._line_number = start_line
+        unit.addlocation(f"{self.filename}:{start_line}")
+        return unit
 
     def serialize(self, out) -> None:
         for idx, unit in enumerate(self.units):
