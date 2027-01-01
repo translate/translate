@@ -220,8 +220,7 @@ class TestPO2CSVCommand(test_convert.TestConvertCommand, TestPO2CSV):
 
     def test_optional_utf8_bom(self) -> None:
         pocontent = (
-            'msgid "Fee"\nmsgstr "هزینه ۱۷۵٫۵۰"\n\n'
-            'msgid "=A1"\nmsgstr "@target"\n'
+            'msgid "Fee"\nmsgstr "هزینه ۱۷۵٫۵۰"\n\nmsgid "=A1"\nmsgstr "@target"\n'
         )
         self.create_testfile("test.po", pocontent)
         self.run_command("test.po", "default.csv")
