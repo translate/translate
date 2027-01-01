@@ -56,6 +56,37 @@ ESCAPED_MARKUP_TAG = re.compile(rf"&lt;/?{XML_NAME}(?:{XML_ATTRIBUTE})*\s*/?&gt;
 CDATA_ONLY = re.compile(r"(?:<!\[CDATA\[.*?\]\]>)+", re.DOTALL)
 
 
+def _is_unescaped_quote(text: str, pos: int) -> bool:
+    backslashes = 0
+    index = pos - 1
+    while index >= 0 and text[index] == "\\":
+        backslashes += 1
+        index -= 1
+    return backslashes % 2 == 0
+
+
+def _split_quoted_parts(content: str, inside_quoted: bool) -> list[str]:
+    parts: list[str] = []
+    start = 0
+    backslashes = 0
+    for i, char in enumerate(content):
+        if char == "\\":
+            backslashes += 1
+            continue
+        if char == '"' and backslashes % 2 == 0:
+            if inside_quoted:
+                parts.append(content[start : i + 1])
+                start = i + 1
+            elif i > start:
+                parts.append(content[start:i])
+                start = i
+            inside_quoted = not inside_quoted
+        backslashes = 0
+    if start < len(content):
+        parts.append(content[start:])
+    return parts
+
+
 class DecodingXMLParser(XMLTextParser):
     """
     XML parser that processes non CDATA strings.
@@ -115,7 +146,7 @@ class DecodingXMLParser(XMLTextParser):
         strip_whitespace = not self.inside_quoted
 
         # Detect trailing quote
-        if text.endswith('"') and not text.endswith('\\"'):
+        if text.endswith('"') and _is_unescaped_quote(text, len(text) - 1):
             text = text[:-1]
             self.inside_quoted ^= True
 
@@ -131,7 +162,7 @@ class DecodingXMLParser(XMLTextParser):
             return "", False, False
 
         # Extract quoted parts, remove blank ones
-        parts = [part for part in QUOTED_STRING.split(content) if part]
+        parts = _split_quoted_parts(content, self.inside_quoted)
 
         # Detect possible cleanups
         cleanup_start = False
