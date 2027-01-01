@@ -413,8 +413,6 @@ def convertrc(
             outputfile.write(outputrclines.encode("utf-16-le"))
     else:
         outputfile.write(outputrclines.encode(output_charset))
-    outputfile.close()
-    templatefile.close()
     return 1
 
 

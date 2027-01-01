@@ -24,6 +24,8 @@ See: https://docs.translatehouse.org/projects/translate-toolkit/en/latest/comman
 for examples and usage instructions
 """
 
+import csv
+
 from translate.convert import convert
 from translate.storage import csvl10n, tbx
 
@@ -66,14 +68,17 @@ class csv2tbx:
 
 
 def convertcsv(
-    inputfile, outputfile, templatefile, charset=None, columnorder=None
+    inputfile, outputfile, templatefile, charset=None, columnorder=None, delimiter=None
 ) -> int:
     """
     Reads in inputfile using csvl10n, converts using csv2tbx, writes to
     outputfile.
     """
+    dialect = None
+    if delimiter is not None:
+        dialect = csv.reader((), delimiter=delimiter).dialect
     inputstore = csvl10n.csvfile(
-        inputfile, fieldnames=columnorder, encoding=charset or "auto"
+        inputfile, fieldnames=columnorder, encoding=charset or "auto", dialect=dialect
     )
     convertor = csv2tbx()
     outputstore = convertor.convertfile(inputstore)
@@ -81,6 +86,14 @@ def convertcsv(
         return 0
     outputstore.serialize(outputfile)
     return 1
+
+
+def delimiter_callback(option, opt, value, parser) -> None:
+    if len(value) != 1 or value in '\r\n\0"':
+        parser.error(
+            f"{opt} requires one character other than a newline, NUL or double quote"
+        )
+    setattr(parser.values, option.dest, value)
 
 
 def main(argv=None) -> None:
@@ -103,6 +116,14 @@ def main(argv=None) -> None:
         help="specify the order and position of columns (comment,source,target)",
     )
     parser.passthrough.append("columnorder")
+    parser.add_option(
+        "--delimiter",
+        action="callback",
+        callback=delimiter_callback,
+        type="str",
+        help="use a single field separator instead of automatic detection",
+    )
+    parser.passthrough.append("delimiter")
     parser.run(argv)
 
 

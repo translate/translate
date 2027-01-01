@@ -49,6 +49,7 @@ Options:
 --noreview           exclude elements marked for review
 --fuzzy              include elements marked fuzzy (default)
 --nofuzzy            exclude elements marked fuzzy
+--noobsolete         exclude obsolete messages from checks and automatic corrections
 --nonotes            don't add notes about the errors (since version 1.3)
 --autocorrect        output automatic corrections where possible rather than describing issues
 --language=LANG      set target language code (e.g. af-ZA) [required for spell check]. This will help to make pofilter aware of the conventions of your language

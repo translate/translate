@@ -247,6 +247,26 @@ GENERAL@2|Notes,"cable, motor, switch"
         with pytest.raises(UnicodeDecodeError):
             self.parse_store(content.encode("iso-8859-2"), encoding="utf-8")
 
+    @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig"])
+    def test_encoding_detect_utf8(self, encoding) -> None:
+        """Test that a short UTF-8 file is not read in another encoding."""
+        content = (
+            "source,target\n"
+            "Yesterday,Eilen\n"
+            "Select date,Valitse päivämäärä\n"
+            "Delete all,Poista kaikki\n"
+        )
+        store = self.parse_store(content.encode(encoding))
+        assert store.encoding == encoding
+        assert [unit.target for unit in store.units] == [
+            "Eilen",
+            "Valitse päivämäärä",
+            "Poista kaikki",
+        ]
+        # The values are written with quotes
+        output = bytes(store).replace(b'"', b"")
+        assert output == content.replace("\n", "\r\n").encode(encoding)
+
     def test_corrupt(self) -> None:
         store = self.StoreClass()
         with pytest.raises(ValueError):
