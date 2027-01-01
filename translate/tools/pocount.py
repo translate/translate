@@ -512,7 +512,8 @@ class StatCollector:
     def _handle_single_file(self, filename) -> None:
         try:
             stats = calcstats(filename)
-            self._results.append(stats)
+            if stats:  # Empty if the file cannot be parsed.
+                self._results.append(stats)
         except Exception:  # This happens if we have a broken file.
             logger.exception("Broken file")
 
