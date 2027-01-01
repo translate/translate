@@ -1537,7 +1537,7 @@ class propfile(base.TranslationStore):
             if issubclass(self.personality, DialectJava) and is_line_continuation(line):
                 # With nothing before the backslash, the entry starts on the next
                 # line, which can still be a comment or blank.
-                if key_part := line[:-1].strip():
+                if key_part := line[:-1].lstrip():
                     state.key_parts.append(key_part)
                 return
             state.unit.name = self.personality.key_strip(line)
