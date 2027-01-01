@@ -36,6 +36,13 @@ from translate.storage.poheader import poheader
 logger = logging.getLogger(__name__)
 
 
+def _po_merge_key(unit: pypo.pounit) -> tuple[str | None, str | None, str]:
+    """Distinguish absent contexts from explicitly empty ones."""
+    context = unit.getpreviouscontext() if unit.msgctxt else None
+    kde_context = unit.msgidcomment if unit.msgidcomments else None
+    return context, kde_context, unit.source
+
+
 def mergestores(
     store1, store2, mergeblanks, mergefuzzy, mergecomments, keep_missing=False
 ):
@@ -44,13 +51,26 @@ def mergestores(
         isinstance(store1, pypo.pofile) and isinstance(store2, pypo.pofile)
     ):
         raise ValueError("--keep-missing requires Python PO stores")
+    po_units = (
+        {
+            _po_merge_key(unit): unit
+            for unit in store1.units
+            if not (unit.isheader() or unit.isblank())
+        }
+        if keep_missing
+        else {}
+    )
     obsolete = {}
     for unit2 in store2.units:
         if unit2.isheader():
             if isinstance(store1, poheader):
                 store1.mergeheaders(store2)
             continue
-        unit1 = store1.findid(unit2.getid())
+        unit1 = (
+            po_units.get(_po_merge_key(unit2))
+            if keep_missing
+            else store1.findid(unit2.getid())
+        )
         # Falling back to the source could overwrite a different PO context.
         if unit1 is None and not keep_missing:
             unit1 = store1.findunit(unit2.source)
@@ -62,7 +82,7 @@ def mergestores(
                 continue
             missing = store1.UnitClass(unit2.source)
             # KDE metadata embedded in the source must survive either comment policy.
-            missing.setcontext(unit2.getpreviouscontext())
+            missing.msgctxt = unit2.msgctxt.copy()
             if not mergecomments:
                 missing.msgidcomments = unit2.msgidcomments.copy()
             missing.msgid_pluralcomments = unit2.msgid_pluralcomments.copy()
@@ -71,7 +91,7 @@ def mergestores(
             # Detached units use LF, including for comments kept on obsolete entries.
             for comments in (missing.othercomments, missing.typecomments):
                 comments[:] = [rstripeol(line) + store1.newline for line in comments]
-            obsolete[unit2.getid()] = missing
+            obsolete[_po_merge_key(unit2)] = missing
         elif unit1 is None:
             logger.error("The template does not contain the following unit:\n%s", unit2)
         else:

@@ -880,7 +880,7 @@ class pounit(pocommon.pounit):
         """
         if not text:
             text = unquotefrompo(self.msgidcomments)
-        return text.split(self.newline)[0].replace("_: ", "", 1)
+        return text.partition("\n")[0].removesuffix("\r").replace("_: ", "", 1)
 
     def setmsgidcomment(self, msgidcomment) -> None:
         if msgidcomment:

@@ -272,6 +272,35 @@ msgstr "Ouvrir"
             assert archived.target == "Ouvrir"
             assert ("# Translator note" in template) == (comments == "yes")
 
+    def test_keep_missing_matches_kde_context_across_line_endings(self) -> None:
+        snippet = b'msgid ""\n"_: action\\n"\n"Open"\nmsgstr "Ouvrir"\n'
+        template = snippet.replace(b'Ouvrir', b'').replace(b'\n', b'\r\n')
+        for _ in range(2):
+            output = BytesIO()
+            assert pomerge.mergestore(
+                BytesIO(snippet), output, BytesIO(template), keep_missing=True
+            )
+            template = output.getvalue()
+            (active,) = pypo.pofile(template).units
+            assert not active.isobsolete()
+            assert active.target == "Ouvrir"
+
+    def test_keep_missing_preserves_explicit_empty_context(self) -> None:
+        snippet = b'msgctxt ""\nmsgid "Open"\nmsgstr "Ouvrir"\n'
+        template = b'msgid "Open"\nmsgstr "Ouvert"\n'
+        for _ in range(2):
+            output = BytesIO()
+            assert pomerge.mergestore(
+                BytesIO(snippet), output, BytesIO(template), keep_missing=True
+            )
+            template = output.getvalue()
+            active, archived = pypo.pofile(template).units
+            assert active.target == "Ouvert"
+            assert not active.isobsolete()
+            assert archived.isobsolete()
+            assert archived.target == "Ouvrir"
+            assert b'#~ msgctxt ""\n' in template
+
     @pytest.mark.parametrize("comments", ["yes", "no"])
     def test_keep_missing_fuzzy_in_crlf_template(self, comments: str) -> None:
         template = BytesIO(b'msgid "Open"\r\nmsgstr "Ouvrir"\r\n')
