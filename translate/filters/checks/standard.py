@@ -20,6 +20,7 @@
 """The standard set of checks for (source, target) translation pairs."""
 
 import re
+from collections import Counter
 
 from translate.filters import decoration, helpers, prefilters, spelling
 from translate.filters.checks.checker import TranslationChecker
@@ -737,22 +738,26 @@ class StandardChecker(TranslationChecker):
             vars2 = varchecker(str2)
 
             if vars1 != vars2:
-                # we use counts to compare so we can handle multiple variables
-                vars1 = [var for var in vars1 if vars1.count(var) > vars2.count(var)]
-                vars2 = [var for var in vars2 if vars1.count(var) < vars2.count(var)]
-                # filter variable names we've already seen, so they aren't
-                # matched by more than one filter...
-                vars1 = [var for var in vars1 if var not in varnames1]
-                vars2 = [var for var in vars2 if var not in varnames2]
+                counts1 = Counter(vars1)
+                counts2 = Counter(vars2)
+                if counts1 != counts2:
+                    # Compare counts before replacing vars1/vars2 so reordered
+                    # and repeated variables are reported accurately.
+                    vars1 = list((counts1 - counts2).elements())
+                    vars2 = list((counts2 - counts1).elements())
+                    # filter variable names we've already seen, so they aren't
+                    # matched by more than one filter...
+                    vars1 = [var for var in vars1 if var not in varnames1]
+                    vars2 = [var for var in vars2 if var not in varnames2]
 
-                varnames1.extend(vars1)
-                varnames2.extend(vars2)
+                    varnames1.extend(vars1)
+                    varnames2.extend(vars2)
 
-                vars1 = [redecorate(startmarker, endmarker, var) for var in vars1]
-                vars2 = [redecorate(startmarker, endmarker, var) for var in vars2]
+                    vars1 = [redecorate(startmarker, endmarker, var) for var in vars1]
+                    vars2 = [redecorate(startmarker, endmarker, var) for var in vars2]
 
-                mismatch1.extend(vars1)
-                mismatch2.extend(vars2)
+                    mismatch1.extend(vars1)
+                    mismatch2.extend(vars2)
 
         if mismatch1:
             messages.append(f"Do not translate: {', '.join(mismatch1)}")
