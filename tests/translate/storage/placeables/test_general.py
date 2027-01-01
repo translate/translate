@@ -1,4 +1,6 @@
-from translate.storage.placeables import general
+import pytest
+
+from translate.storage.placeables import StringElem, general, parse
 
 
 def test_placeable_numbers() -> None:
@@ -184,6 +186,29 @@ def test_placeable_email() -> None:
     result = general.EmailPlaceable.parse("Send email to mailto:info@example.com")
     assert result
     assert result[1] == general.EmailPlaceable(["mailto:info@example.com"])
+
+
+@pytest.mark.parametrize("prefix", ["", "a@"])
+def test_email_long_nonmatch(prefix: str) -> None:
+    text = prefix + "a" * 20_000
+    assert general.EmailPlaceable.parse(text) is None
+    assert str(parse(text, general.parsers)) == text
+
+
+def test_email_long_local_part() -> None:
+    address = "a" * 20_000 + "@example.com"
+    assert general.EmailPlaceable.parse(address) == [general.EmailPlaceable([address])]
+
+
+def test_email_match_boundaries() -> None:
+    text = "bad@user-name._%1@example.org, then:mailto:info@example.com!"
+    assert general.EmailPlaceable.parse(text) == [
+        StringElem("bad@"),
+        general.EmailPlaceable(["user-name._%1@example.org"]),
+        StringElem(", then:"),
+        general.EmailPlaceable(["mailto:info@example.com"]),
+        StringElem("!"),
+    ]
 
 
 def test_placeable_caps() -> None:
