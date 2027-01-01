@@ -61,17 +61,15 @@ class android2po:
             origpo = self.convert_unit(template_unit)
 
             template_unit_name = template_unit.getid()
-            if template_unit_name in input_store.id_index:
-                translatedxml = input_store.id_index[template_unit_name]
-                translatedpo = self.convert_unit(translatedxml)
-            else:
-                translatedpo = None
+            translatedxml = input_store.id_index.get(template_unit_name)
             # if we have a valid po unit, get the translation and add it...
             if origpo is not None:
-                if translatedpo is not None and not blankmsgstr:
-                    origpo.target = translatedpo.source
+                if translatedxml is not None and not blankmsgstr:
+                    # A PO source holds only two plural forms, so the translation
+                    # has to come from the Android unit to keep all of them.
+                    origpo.target = translatedxml.target
                 output_store.addunit(origpo)
-            elif translatedpo is not None:
+            elif translatedxml is not None:
                 logger.error(
                     "error converting original Android resource definition %s",
                     origpo.name,

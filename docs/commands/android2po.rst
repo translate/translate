@@ -60,3 +60,9 @@ To convert a source and target Android resources files into a PO file:
   android2po -t strings-en.xml -i strings-ca.xml -o ca.po
 
 *strings-en.xml* contains the template resource and *strings-ca.xml* the localised resource strings.
+
+The plural forms to read are chosen by the language in the name of the
+``values-<language>`` directory that holds the localised file.  Keep that
+directory in the path for languages with other plural forms than English:
+
+  android2po -t values/strings.xml -i values-ru/strings.xml -o ru.po
