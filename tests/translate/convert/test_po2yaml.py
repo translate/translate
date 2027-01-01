@@ -89,6 +89,57 @@ config:
 """
         assert expected_output == self._convert_to_string(input_string, template_string)
 
+    def test_keeps_boolean_and_integer_types(self) -> None:
+        """Booleans and integers stay unquoted unless they are translated."""
+        input_string = """
+#: title
+msgid "My Blog"
+msgstr "Mon blog"
+
+#: draft
+msgid "False"
+msgstr ""
+
+#: comments
+msgid "True"
+msgstr "True"
+
+#: limit
+msgid "0"
+msgstr ""
+
+#: answer
+msgid "True"
+msgstr "Vrai"
+
+#: sizes->[0]
+msgid "10"
+msgstr ""
+
+#: sizes->[1]
+msgid "large"
+msgstr "grand"
+"""
+        template_string = """title: My Blog
+draft: false
+comments: true
+limit: 0
+answer: true
+sizes:
+- 10
+- large
+"""
+        expected_output = """title: Mon blog
+draft: false
+comments: true
+limit: 0
+answer: Vrai
+sizes:
+- 10
+- grand
+"""
+        assert expected_output == self._convert_to_string(input_string, template_string)
+
     def test_keeps_float_next_to_translated_numeric_key(self) -> None:
         input_string = """
 #: 404->title
@@ -484,6 +535,62 @@ msgstr "Bonjour !"
   version: 2.1
   greeting: Bonjour !
   updated: 2026-01-15
+"""
+        assert expected_output == self._convert_to_string(input_string, template_string)
+
+    def test_keeps_boolean_and_integer_types(self) -> None:
+        """Booleans and integers stay unquoted unless they are translated."""
+        input_string = """msgid ""
+msgstr ""
+"Language: fr\\n"
+
+#: title
+msgid "My Blog"
+msgstr "Mon blog"
+
+#: draft
+msgid "False"
+msgstr ""
+
+#: comments
+msgid "True"
+msgstr "True"
+
+#: limit
+msgid "0"
+msgstr ""
+
+#: answer
+msgid "True"
+msgstr "Vrai"
+
+#: sizes->[0]
+msgid "10"
+msgstr ""
+
+#: sizes->[1]
+msgid "large"
+msgstr "grand"
+"""
+        template_string = """en:
+  title: My Blog
+  draft: false
+  comments: true
+  limit: 0
+  answer: true
+  sizes:
+  - 10
+  - large
+"""
+        expected_output = """fr:
+  title: Mon blog
+  draft: false
+  comments: true
+  limit: 0
+  answer: Vrai
+  sizes:
+  - 10
+  - grand
 """
         assert expected_output == self._convert_to_string(input_string, template_string)
 

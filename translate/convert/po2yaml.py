@@ -187,6 +187,7 @@ class po2yaml:
         """
         self.source_store.makeindex()
         unit_paths = set()
+        template_root = self.template_store.preprocess(self.template_store._original)
 
         for template_unit in self.template_store.units:
             template_unit_id = template_unit.getid()
@@ -194,10 +195,20 @@ class po2yaml:
             if template_unit_id in self.source_store.locationindex:
                 input_unit = self.source_store.locationindex[template_unit_id]
                 target_unit = self.convert_unit(input_unit, template_unit_id)
+                self._keep_scalar_type(template_root, template_unit, target_unit)
                 self.target_store.addunit(target_unit)
                 unit_paths.add(tuple(target_unit.get_unitid().parts))
 
         self._keep_untranslatable_values(unit_paths)
+
+    @staticmethod
+    def _keep_scalar_type(
+        template_root, template_unit: yaml.YAMLUnit, target_unit: yaml.YAMLUnit
+    ) -> None:
+        """Write an unchanged boolean or integer as such instead of as a string."""
+        value = template_unit._get_original_value(template_root)
+        if isinstance(value, int) and target_unit.target == template_unit.target:
+            target_unit.target = value
 
     def _keep_untranslatable_values(self, unit_paths) -> None:
         """
