@@ -41,4 +41,21 @@ class TestCSV2TBXCommand(test_convert.TestConvertCommand):
     expected_options = [
         "--encoding=ENCODING, --charset=ENCODING",
         "--columnorder=COLUMNORDER",
+        "--delimiter=DELIMITER",
     ]
+
+    def test_explicit_delimiter(self) -> None:
+        self.create_testfile("terms.csv", 'source؛target\n"Room؛1"؛اتاق\nDoor؛در\n')
+        self.run_command("terms.csv", "terms.tbx", delimiter="؛", charset="utf-8")
+        result = tbx.tbxfile(BytesIO(self.read_testfile("terms.tbx")))
+        assert [(unit.source, unit.target) for unit in result.units] == [
+            ("Room؛1", "اتاق"),
+            ("Door", "در"),
+        ]
+
+    @pytest.mark.parametrize("delimiter", ["", "||", "\n", "\r", "\0", '"'])
+    def test_invalid_delimiter(self, delimiter, capsys) -> None:
+        with pytest.raises(SystemExit) as exc:
+            self.run_command(delimiter=delimiter)
+        assert exc.value.code == 2
+        assert "--delimiter requires one character" in capsys.readouterr().err
