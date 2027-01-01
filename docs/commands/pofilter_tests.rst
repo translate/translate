@@ -213,6 +213,10 @@ the original and the translated string. This tests takes into account that
 several languages use different quoting characters, and will test for them
 instead.
 
+When single quotes become guillemets (``« »``), this check reports double
+quote differences only if the source also contains double quotes. See
+:ref:`pofilter_tests#singlequoting` for how mixed quotations are checked.
+
 .. _pofilter_tests#doublespacing:
 
 doublespacing
@@ -615,6 +619,13 @@ used in contractions like it's and in possessive forms like user's, this test
 can output spurious errors if your language doesn't use such forms.  If a quote
 appears at the end of a sentence in the translation, i.e. ``'.``, this might
 not be detected properly by the check.
+
+In languages such as Persian, both single and double quotes can become
+guillemets (``« »``). When single quotes are converted, this check reports
+missing or extra guillemets unless retained double quotes explain the missing
+pairs. For example, translating ``'one' and "two"`` as ``«one» and "two"``
+triggers only :ref:`pofilter_tests#doublequoting`. If a pair is missing and
+its original type is unclear, only ``singlequoting`` reports it.
 
 .. _pofilter_tests#spellcheck:
 

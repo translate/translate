@@ -61,6 +61,38 @@ printf_pat = re.compile(
 anonvar_re = re.compile(r"^{[0-9]*}$")
 
 
+def _guillemet_checks(
+    checker: TranslationChecker, source: str, target: str
+) -> tuple[bool, bool] | None:
+    """Return single and double quote verdicts when single quotes become « »."""
+    if "'" not in source:
+        return None
+    source = checker.filterwordswithpunctuation(checker.filterxml(source))
+    expected = checker.config.lang.punctranslate(source)
+    if expected.count("'") >= source.count("'"):
+        return None
+    if expected.count("«") <= source.count("«"):
+        return None
+
+    target = checker.filterwordswithpunctuation(checker.filterxml(target))
+    singles = helpers.countsmatch(expected, target, ("'", "''", "\\'"))
+    doubles = helpers.countsmatch(expected, target, ('"', '""', '\\"', "“", "”"))
+    if not any(mark in source for mark in '"“”'):
+        # Any replacement double quotes belong to the single quote check.
+        guillemets = helpers.countsmatch(expected, target, ("«", "»"))
+        return singles and doubles and guillemets, True
+
+    # A retained double quote pair can explain one missing guillemet pair.
+    # Assign any remaining discrepancy to singlequoting alone.
+    def extra_pairs(text: str) -> int:
+        return sum(text.count(mark) - expected.count(mark) for mark in '"“”') // 2
+
+    retained = max(0, min(extra_pairs(source), extra_pairs(target)))
+    missing = expected.count("«") - target.count("«")
+    balanced = missing == expected.count("»") - target.count("»")
+    return singles and balanced and 0 <= missing <= retained, doubles
+
+
 class StandardChecker(TranslationChecker):
     """The basic test suite for source -> target translations."""
 
@@ -229,15 +261,20 @@ class StandardChecker(TranslationChecker):
         use such forms. If a quote appears at the end of a sentence in the
         translation, i.e. ``'.``, this might not be detected properly by the
         check.
-        """
-        str1 = self.filterwordswithpunctuation(
-            self.filteraccelerators(self.filtervariables(str1))
-        )
-        str1 = self.config.lang.punctranslate(str1)
 
-        str2 = self.filterwordswithpunctuation(
-            self.filteraccelerators(self.filtervariables(str2))
-        )
+        When single quotes become guillemets, singlequoting reports
+        ambiguous guillemet count differences, even in mixed quotations.
+        """
+        str1 = self.filteraccelerators(self.filtervariables(str1))
+        str2 = self.filteraccelerators(self.filtervariables(str2))
+        verdicts = _guillemet_checks(self, str1, str2)
+        if verdicts is not None:
+            if verdicts[0]:
+                return True
+            raise FilterFailure("Expected guillemets (« »)")
+
+        str1 = self.config.lang.punctranslate(self.filterwordswithpunctuation(str1))
+        str2 = self.filterwordswithpunctuation(str2)
 
         if helpers.countsmatch(str1, str2, ("'", "''", "\\'")):
             return True
@@ -252,12 +289,19 @@ class StandardChecker(TranslationChecker):
         in both the original and the translated string. This tests takes into
         account that several languages use different quoting characters, and
         will test for them instead.
+
+        When single quotes become guillemets, doublequoting only reports
+        double quote discrepancies if the source also contains double quotes.
         """
         str1 = self.filteraccelerators(self.filtervariables(str1))
-        str1 = self.filterxml(str1)
-        str1 = self.config.lang.punctranslate(str1)
-
         str2 = self.filteraccelerators(self.filtervariables(str2))
+        verdicts = _guillemet_checks(self, str1, str2)
+        if verdicts is not None:
+            if verdicts[1]:
+                return True
+            raise FilterFailure("Expected guillemets (« »)")
+
+        str1 = self.config.lang.punctranslate(self.filterxml(str1))
         str2 = self.filterxml(str2)
 
         if helpers.countsmatch(str1, str2, ('"', '""', '\\"', "«", "»", "“", "”")):

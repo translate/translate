@@ -110,7 +110,6 @@ def test_vietnamese_singlequoting() -> None:
     assert passes(vichecker.singlequoting, "Save `File'", "Lưu « Tập tin »")
 
 
-@mark.xfail(reason="Bug #3408")
 def test_persian_single_and_double_quote_fail_at_the_same_time() -> None:
     """Test Persian single and double quote failures in string with single quotes."""
     checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fa"))
@@ -155,19 +154,17 @@ def test_persian_quoting() -> None:
         'مشخصهٔ «coords» برچسب ‪<area shape="circle">‬ دارای «radius» منفی است.',
     )
 
-    # Single quotes with variables in source fails both single and double quote
-    # checks.
+    # Only the single quote check should report these substitutions.
     assert fails(
         checker.singlequoting, "'%1$S' is not a directory", "'%1$S' یک شاخه نیست"
     )
-    # TODO the following should fail.
-    assert passes(
+    assert fails(
         checker.singlequoting, "'%1$S' is not a directory", '"%1$S" یک شاخه نیست'
     )
-    assert fails(
+    assert passes(
         checker.doublequoting, "'%1$S' is not a directory", "'%1$S' یک شاخه نیست"
     )
-    assert fails(
+    assert passes(
         checker.doublequoting, "'%1$S' is not a directory", '"%1$S" یک شاخه نیست'
     )
     # But works when using the right quoting in translation.
@@ -190,8 +187,7 @@ def test_persian_quoting() -> None:
     assert passes(
         checker.doublequoting, "Can't find property '%S'", "خاصیت '%S' یافت نشد"
     )
-    # TODO the following should pass.
-    assert fails(
+    assert passes(
         checker.doublequoting, "Can't find property '%S'", "خاصیت «%S» یافت نشد"
     )
 
@@ -206,3 +202,57 @@ def test_persian_quoting() -> None:
         "Request the version of a user's client.",
         "درخواست نسخه کلاینت کاربر.",
     )
+
+
+@mark.parametrize(
+    ("target", "single_ok", "double_ok"),
+    [
+        ("«one» and «two»", True, True),
+        ("'one' and «two»", False, True),
+        ('«one» and "two"', True, False),
+        ("'one' and \"two\"", False, False),
+        ("one and «two»", False, True),
+        ("«one» and «two» «extra»", False, True),
+        ('one and "two"', False, False),
+    ],
+)
+def test_mixed_quoting(target: str, single_ok: bool, double_ok: bool) -> None:
+    checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fa"))
+    source = "'one' and \"two\""
+    for check, ok in (
+        (checker.singlequoting, single_ok),
+        (checker.doublequoting, double_ok),
+    ):
+        if ok:
+            assert passes(check, source, target)
+        else:
+            assert fails(check, source, target, "Expected guillemets (« »)")
+
+
+@mark.parametrize("language", ["fa", "fr", "vi"])
+@mark.parametrize(
+    ("source", "target", "valid"),
+    [
+        ("the '_files' directory", "پوشهٔ 'ـپرونده‌ها'", False),
+        ("Save 'File'", "Save File", False),
+        ("Save 'File'", "Save «File«", False),
+        ("Save `File'", "Save «File»", True),
+        ("Save `File'", 'Save "File"', False),
+        ("Use «existing» and 'one'", "Use «existing» and «one»", True),
+        ("Use «existing» and 'one'", 'Use «existing» and "one"', False),
+        (
+            """Use 'one' <span xml:lang="en">here</span>""",
+            "Use «one» <span>here</span>",
+            True,
+        ),
+    ],
+)
+def test_single_quote_conversion(
+    language: str, source: str, target: str, valid: bool
+) -> None:
+    checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage=language))
+    assert passes(checker.doublequoting, source, target)
+    if valid:
+        assert passes(checker.singlequoting, source, target)
+    else:
+        assert fails(checker.singlequoting, source, target, "Expected guillemets (« »)")
