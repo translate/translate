@@ -1639,6 +1639,15 @@ key=value
         with raises(IOError):
             self.propparse(propsource, personality="strings")
 
+    @mark.parametrize("encoding", ["utf-8", "utf-8-sig"])
+    def test_detect_utf8(self, encoding) -> None:
+        """Test that a short UTF-8 file is not read in another encoding."""
+        propsource = "k0=Μάιος\nk1=Φεβ\nk2=Σ\n".encode(encoding)
+        propfile = properties.javafile.parsestring(propsource)
+        assert propfile.encoding == encoding
+        assert [unit.source for unit in propfile.units] == ["Μάιος", "Φεβ", "Σ"]
+        assert bytes(propfile) == propsource
+
     def test_utf8_byte_order_mark(self) -> None:
         """Test that BOM handling works fine with newlines."""
         propsource = "\n\n\nkey1 = value1\n\nkey2 = value2\n".encode("utf-8-sig")
