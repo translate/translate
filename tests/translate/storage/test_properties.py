@@ -1108,6 +1108,23 @@ key=value
             ("other", "x"),
         ]
 
+    @mark.parametrize(
+        ("text", "name", "output"),
+        [
+            ("key\\ \\\n=value\n", "key\\ ", "key\\ =value\n"),
+            ("key\\ \\\n  more=value\n", "key\\ more", "key\\ more=value\n"),
+        ],
+    )
+    def test_fullspec_key_line_continuation_escaped_space(
+        self, text: str, name: str, output: str
+    ) -> None:
+        """An escaped space before the line continuation belongs to the key."""
+        prop_store = self.propparse(text)
+        assert [(unit.name, unit.source) for unit in prop_store.units] == [
+            (name, "value")
+        ]
+        assert bytes(prop_store).decode() == output
+
     @mark.parametrize("prefix", ["\\\n", "  \\\n", "\\\n\\\n"])
     def test_fullspec_line_continuation_without_key(self, prefix: str) -> None:
         """The line after a lone continuation can be a comment, blank or an entry."""
