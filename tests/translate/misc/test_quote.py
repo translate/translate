@@ -204,6 +204,15 @@ class TestEncoding:
         assert quote.propertiesdecode("abc\\") == "abc\\"
         assert quote.propertiesdecode("abc\\") == "abc\\"
 
+    def test_propertiesdecode_invalid_named_escape(self) -> None:
+        # Malformed \N escapes are preserved instead of raising.
+        assert quote.propertiesdecode(r"abc\N") == r"abc\N"
+        assert quote.propertiesdecode(r"abc\N{") == r"abc\N"
+        assert (
+            quote.propertiesdecode(r"abc\N{NO SUCH NAME}def")
+            == r"abc\N{NO SUCH NAME}def"
+        )
+
     def test_propertiesdecode_surrogate_pair(self) -> None:
         assert quote.propertiesdecode(r"\uD83D\uDE00") == "😀"
         assert quote.propertiesdecode(r"a\ud83d\ude00b") == "a😀b"
