@@ -180,10 +180,8 @@ class ConflictOptionParser(optrecurse.RecursiveOptionParser):
             if per_string:
                 if not source:
                     continue
-            else:
-                source = self.flatten(source, " ")
-                if len(source) <= 1:
-                    continue
+            elif len(self.flatten(source, " ")) <= 1:
+                continue
             if len(translations) > 1:
                 uniquetranslations = dict.fromkeys(
                     [target for target, unit, filename in translations]
@@ -195,17 +193,26 @@ class ConflictOptionParser(optrecurse.RecursiveOptionParser):
         """Group conflicts by their longest word, merging simple plurals."""
         reducedmap = {}
 
-        def str_len(x):
-            return len(x)
-
         for source, translations in self.conflictmap.items():
-            words = source.split()
-            words.sort(key=str_len)
-            reducedmap.setdefault(words[-1], []).extend(translations)
+            # Whitespace split only: Z-A / N/A must not reduce to "a".
+            words = []
+            for word in source.split():
+                # Scan offsets and slice once: trimming char by char
+                # copies the word each time (quadratic on long runs).
+                start, end = 0, len(word)
+                while start < end and not word[start].isalnum():
+                    start += 1
+                while end > start and not word[end - 1].isalnum():
+                    end -= 1
+                if start < end:
+                    words.append(word[start:end])
+            if words:
+                words.sort(key=len)
+                reducedmap.setdefault(words[-1], []).extend(translations)
         # reduce plurals
         plurals = {}
         for word in reducedmap:
-            if f"{word}s" in reducedmap:
+            if len(word) > 1 and f"{word}s" in reducedmap:
                 plurals[word] = f"{word}s"
         for word, pluralword in plurals.items():
             if word in reducedmap and pluralword in reducedmap:
@@ -218,17 +225,44 @@ class ConflictOptionParser(optrecurse.RecursiveOptionParser):
             f"{len(self.conflictmap)}/{len(self.textmap)} different strings have conflicts"
         )
         per_string = getattr(options, "per_string", False)
-        conflicts = (
-            sorted(self.conflictmap.items())
-            if per_string
-            else self.grouped_conflicts().items()
+        conflicts = sorted(
+            self.conflictmap.items() if per_string else self.grouped_conflicts().items()
         )
+        # Seed with Windows reserved device names so grouped reports
+        # never try to create e.g. CON.po; they get a suffix instead.
+        used_stems = {
+            "con",
+            "prn",
+            "aux",
+            "nul",
+            *(f"com{i}" for i in range(1, 10)),
+            *(f"lpt{i}" for i in range(1, 10)),
+        }
+        # Next suffix to try per stem: restarting at 2 for every report
+        # sharing a stem makes filename allocation quadratic.
+        next_suffix = {}
         for position, (source, translations) in enumerate(conflicts, 1):
-            stem = self.flatten(source[:48] if per_string else source, "-")
             if per_string:
                 # A numeric prefix prevents collisions between similar names
                 # and avoids reserved filename stems such as CON on Windows.
-                stem = f"{position:04d}-{stem or 'message'}"
+                stem = f"{position:04d}-{self.flatten(source[:48], '-') or 'message'}"
+            else:
+                # Keep hyphens; replace other unsafe characters with "_".
+                # Truncate to 48 chars like --per-string; suffix on collision.
+                stem = "".join(c if c.isalnum() or c in "-_" else "_" for c in source)[
+                    :48
+                ]
+                # Casefold: Foo/foo must not overwrite each other on
+                # case-insensitive filesystems.
+                suffix = next_suffix.get(stem.casefold(), 1)
+                while True:
+                    candidate = stem if suffix == 1 else f"{stem}-{suffix}"
+                    suffix += 1
+                    if candidate.casefold() not in used_stems:
+                        break
+                next_suffix[stem.casefold()] = suffix
+                stem = candidate
+                used_stems.add(stem.casefold())
             fulloutputpath = os.path.join(options.output, f"{stem}{os.extsep}po")
             conflictfile = po.pofile()
             for _target, unit, filename in translations:

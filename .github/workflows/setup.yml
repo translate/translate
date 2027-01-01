@@ -2,9 +2,8 @@ name: Distribution
 
 on:
   push:
-    branches-ignore:
-    - renovate/**
-    - dependabot/**
+    branches:
+    - master
     tags:
     - '*'
   pull_request:
