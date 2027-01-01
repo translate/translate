@@ -676,3 +676,70 @@ class TestMOFile(test_base.TestTranslationStore):
         store_big = self.StoreClass(MO_BIG_ENDIAN)
         store_little = self.StoreClass(MO_LITTLE_ENDIAN)
         assert store_big.units == store_little.units
+
+    @staticmethod
+    def _build_mo(entries: list[tuple[bytes, bytes]]) -> bytes:
+        count = len(entries)
+        keystart = 28 + 16 * count
+        ids = b"\0".join(k for k, _ in entries) + b"\0"
+        valstart = keystart + len(ids)
+        strs = b"\0".join(v for _, v in entries) + b"\0"
+        offsets: list[int] = []
+        pos = keystart
+        for key, _ in entries:
+            offsets.extend((len(key), pos))
+            pos += len(key) + 1
+        pos = valstart
+        for _, val in entries:
+            offsets.extend((len(val), pos))
+            pos += len(val) + 1
+        header = struct.pack(
+            "<Iiiiiii",
+            mo.MO_MAGIC_NUMBER,
+            0,
+            count,
+            28,
+            28 + 8 * count,
+            0,
+            28 + 16 * count,
+        )
+        return header + struct.pack(f"<{len(offsets)}i", *offsets) + ids + strs
+
+    def test_msgctxt_with_extra_separator(self) -> None:
+        data = self._build_mo([(b"ctx\x04foo\x04bar", b"baz")])
+        store = self.StoreClass(data)
+        assert store.units[0].getcontext() == "ctx"
+        assert store.units[0].source == "foo\x04bar"
+        assert store.units[0].target == "baz"
+
+    @pytest.mark.parametrize("charset", [b"NOT-A-CHARSET", b"\xff\xfe"])
+    def test_invalid_header_charset_raises_parse_error(self, charset: bytes) -> None:
+        data = self._build_mo([(b"", b"Content-Type: text/plain; charset=" + charset)])
+        with pytest.raises(base.ParseError, match="Unsupported charset"):
+            self.StoreClass(data)
+
+    def test_context_empty_msgid_does_not_change_encoding(self) -> None:
+        data = self._build_mo(
+            [
+                (b"ctx\x04", b"Content-Type: text/plain; charset=ISO-8859-1\n"),
+                (b"word", "été".encode()),
+            ]
+        )
+        store = self.StoreClass(data)
+        assert store.encoding == "utf-8"
+        assert store.units[1].target == "été"
+
+    def test_parse_resets_stale_encoding(self) -> None:
+        latin1 = self._build_mo(
+            [
+                (b"", b"Content-Type: text/plain; charset=ISO-8859-1\n"),
+                (b"summer", b"\xe9t\xe9"),
+            ]
+        )
+        utf8_no_header = self._build_mo([(b"summer", "été".encode())])
+        store = self.StoreClass(latin1)
+        assert store.encoding == "ISO-8859-1"
+        store.units = []
+        store.parse(utf8_no_header)
+        assert store.encoding == "utf-8"
+        assert store.units[0].target == "été"

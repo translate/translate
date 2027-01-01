@@ -42,6 +42,7 @@ in very small files.
 from __future__ import annotations
 
 import array
+import codecs
 import re
 import struct
 
@@ -323,6 +324,8 @@ class mofile(poheader.poheader, base.TranslationStore):
             raise base.ParseError(
                 f"Unable to process version {version_maj}.{version_min} MO files"
             )
+        # Reset encoding so reusing a store does not keep a previous file's charset.
+        self._encoding = None
         descriptor = struct.Struct(f"{endian}ii")
         self._check_descriptors(content, descriptor, lenkeys, startkey, startvalue)
         for i in range(lenkeys):
@@ -335,14 +338,21 @@ class mofile(poheader.poheader, base.TranslationStore):
             source = content[koffset : koffset + klength]
             context = None
             if b"\x04" in source:
-                context, source = source.split(b"\x04")
+                context, source = source.split(b"\x04", 1)
             # Still need to handle KDE comments
-            if not source:
+            if context is None and not source:
                 charset = re.search(
                     rb"charset=([^\s]+)", content[voffset : voffset + vlength]
                 )
                 if charset:
-                    self.encoding = charset.group(1).decode()
+                    try:
+                        encoding = charset.group(1).decode("ascii")
+                        codecs.lookup(encoding)
+                    except (UnicodeDecodeError, LookupError) as error:
+                        raise base.ParseError(
+                            f"Unsupported charset in MO header: {charset.group(1)!r}"
+                        ) from error
+                    self.encoding = encoding
             source = multistring([s.decode(self.encoding) for s in source.split(b"\0")])
             target = multistring(
                 [
