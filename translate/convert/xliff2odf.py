@@ -160,7 +160,6 @@ def convertxliff(
     """Create a translated ODF using an ODF template and a XLIFF file."""
     dom_trees = translate_odf(template, input_file, budget=budget)
     write_odf(template, output_file, dom_trees, budget=budget)
-    output_file.close()
     return True
 
 

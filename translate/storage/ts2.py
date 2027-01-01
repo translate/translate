@@ -438,7 +438,11 @@ class tsunit(lisa.LISAunit):
                 if last_location:
                     if not location:
                         location = last_location[0]
-                    offset = last_location[1]
+                    if last_location[1] is not None:
+                        try:
+                            offset = int(last_location[1])
+                        except ValueError:
+                            offset = 0
                 line = offset + int(line)
             if location or line:
                 last_location = (location, line)
@@ -674,12 +678,17 @@ class tsfile(lisa.LISAfile[tsunit]):
         out = []
         while pos >= 0:
             nextpos = treestring.find("<", pos)
+            if nextpos < 0:
+                out.append(treestring[pos:].translate(OUTPUT_TRANS))
+                break
             out.append(treestring[pos:nextpos].translate(OUTPUT_TRANS))
             pos = nextpos
             nextpos = treestring.find(">", pos)
+            if nextpos < 0:
+                out.append(treestring[pos:])
+                break
             out.append(treestring[pos:nextpos])
             pos = nextpos
-        out.append(treestring[pos:])
         return super().serialize_hook("".join(out))
 
     def serialize(self, out) -> None:
