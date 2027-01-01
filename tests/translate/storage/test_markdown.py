@@ -145,6 +145,31 @@ def test_forward_reference_survives_inline_translation(
     assert store.filesrc == "Lire [le guide][Guide].\n\n[Guide]: <guide path> 'Title'\n"
 
 
+@pytest.mark.parametrize("no_placeholders", [False, True])
+@pytest.mark.parametrize("tag", ["<br>", "<br/>", "<BR />"])
+def test_blockquote_after_html_break(tag: str, no_placeholders: bool) -> None:
+    source = f"{tag}\n> First.\n> \n> Second.\n"
+    store = markdown.MarkdownFile(
+        BytesIO(source.encode()),
+        callback=str.upper,
+        no_placeholders=no_placeholders,
+    )
+    assert [
+        (unit.source, unit.getlocations(), unit.getdocpath()) for unit in store.units
+    ] == [
+        ("First.", [":2"], "blockquote[1]/p[1]"),
+        ("Second.", [":2"], "blockquote[1]/p[2]"),
+    ]
+    assert store.filesrc == f"{tag}\n> FIRST.\n> \n> SECOND.\n"
+
+
+def test_blockquote_marker_inside_html_block() -> None:
+    source = "<div>\n<br>\n> Keep verbatim.\n</div>\n"
+    store = markdown.MarkdownFile(BytesIO(source.encode()), callback=str.upper)
+    assert not store.units
+    assert store.filesrc == source
+
+
 def test_tables_keep_pipes_and_surplus_cells_on_reparse() -> None:
     source = r"""| Name | Example |
 | ---- | ------- |

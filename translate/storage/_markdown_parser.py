@@ -22,6 +22,7 @@ ATX_HEADING = re.compile(
     r"^ {0,3}(?P<marker>#{1,6})(?:[ \t]+(?P<title>(?!#+[ \t]*$)[^ \t].*?))?"
     r"(?:[ \t]+(?P<closing>#+))?[ \t]*$"
 )
+_BREAK_TAG = re.compile(r"<br[ \t]*/?>[ \t]*", re.IGNORECASE)
 _LIST_MARKER = re.compile(r" *(?:\d{1,9}[.)]|[-+*])(?P<space>[ \t]*)")
 _REFERENCE_LABEL = re.compile(r"^[ \t]*\[((?:\\[\s\S]|[^\\\]])*)\]:")
 
@@ -213,6 +214,20 @@ def _capture_table(state: StateBlock, start: int, end: int, silent: bool) -> boo
     return True
 
 
+def _break_before_blockquote(
+    state: StateBlock, start: int, end: int, silent: bool
+) -> bool:
+    """Keep a standalone <br> from absorbing a following quote as raw HTML."""
+    pos = state.bMarks[start] + state.tShift[start]
+    if (
+        start + 1 >= end
+        or not _BREAK_TAG.fullmatch(state.src, pos, state.eMarks[start])
+        or not rules_block.blockquote(state, start + 1, end, True)
+    ):
+        return False
+    return rules_block.html_block(state, start, start + 1, silent)
+
+
 def _table_end(state: StateBlock, start: int, _end: int, silent: bool) -> bool:
     """A line without a pipe starts a new block after a table."""
     return (
@@ -270,6 +285,9 @@ def _build_parser(block_only: bool) -> MarkdownIt:
         parser.block.ruler.at(name, _capture_block(rule), {"alt": alt})
     parser.block.ruler.at(
         "list", _capture_list, {"alt": ["paragraph", "reference", "blockquote"]}
+    )
+    parser.block.ruler.before(
+        "html_block", "break_before_blockquote", _break_before_blockquote
     )
     parser.block.ruler.at("table", _capture_table, {"alt": ["paragraph", "reference"]})
     parser.block.ruler.before("table", "table_end", _table_end, {"alt": ["blockquote"]})

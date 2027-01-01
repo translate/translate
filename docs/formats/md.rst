@@ -33,7 +33,9 @@ Conformance
   (``\n``). When writing Markdown, po2md may serialize that newline as a
   backslash hard break.
 
-* Does not translate embedded HTML.
+* Does not translate embedded HTML. A standalone ``<br>`` immediately before
+  a block quote is preserved, and the quoted text is extracted for translation
+  even without a blank line between them.
 
 * Does not perform any checks that the translated text has the same formatting
   as the source.
