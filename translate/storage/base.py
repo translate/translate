@@ -1572,9 +1572,24 @@ class TranslationStore(Generic[U]):
         """
         Try to detect a file encoding from `text`, using either the chardet lib
         or by trying to decode the file.
+
+        With automatic detection, text with non-ASCII characters is read as
+        UTF-8 if it is valid UTF-8 without NUL bytes. Set the encoding of the
+        store to read it in a different one.
         """
         if not default_encodings:
             default_encodings = ["utf-8"]
+
+        # Purposefully accessed the internal _encoding, as encoding is never 'auto'
+        if self._encoding == "auto" and not text.isascii() and b"\0" not in text:
+            # Text in another encoding is hardly ever valid UTF-8, while the
+            # detection can mistake short UTF-8 text for a different encoding.
+            encoding = "utf-8-sig" if text.startswith(codecs.BOM_UTF8) else "utf-8"
+            try:
+                return text.decode(encoding), encoding
+            except UnicodeDecodeError:
+                pass
+
         detected_encoding: EncodingDict
         try:
             # ruff:ignore[import-outside-top-level]

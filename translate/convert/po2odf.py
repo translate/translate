@@ -49,7 +49,6 @@ def convertpo(
         budget=budget,
     )
     write_odf(template, output_file, dom_trees, budget=budget)
-    output_file.close()
     return True
 
 

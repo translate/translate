@@ -177,7 +177,6 @@ def convertpo(
             template, BytesIO(input_file.read()), translatable_files, budget=budget
         )
         write_idml(template_zip, output_file, dom_trees, budget=budget)
-    output_file.close()
     return True
 
 

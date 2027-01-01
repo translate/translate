@@ -1265,3 +1265,44 @@ class TestExitStatus:
             tool.main()
 
         assert excinfo.value.code == 1
+
+
+class TestSameFileOverwrite:
+    """In-place overwrite detection and temp-stream ownership."""
+
+    def test_equivalent_output_path_preserves_input(self, tmp_path) -> None:
+        source = tmp_path / "a.po"
+        original = b'msgid "Hello"\nmsgstr "Bonjour"\n'
+        source.write_bytes(original)
+        equivalent = os.path.join(str(tmp_path), ".", "a.po")
+
+        def echo_processor(inputfile, outputfile, templatefile):
+            outputfile.write(inputfile.read())
+            return True
+
+        parser = optrecurse.RecursiveOptionParser({"po": ("po", echo_processor)})
+        options = SimpleNamespace()
+        assert parser.processfile(
+            echo_processor, options, str(source), equivalent, None
+        )
+        assert source.read_bytes() == original
+
+    def test_equivalent_output_path_preserves_template(self, tmp_path) -> None:
+        source = tmp_path / "in.po"
+        template = tmp_path / "tmpl.txt"
+        source.write_bytes(b"src")
+        template.write_bytes(b"template-data")
+        equivalent = os.path.join(str(tmp_path), ".", "tmpl.txt")
+
+        def copy_template(inputfile, outputfile, templatefile):
+            outputfile.write(templatefile.read() + b"+" + inputfile.read())
+            return True
+
+        parser = optrecurse.RecursiveOptionParser(
+            {("po", "txt"): ("txt", copy_template)}, usetemplates=True
+        )
+        options = SimpleNamespace()
+        assert parser.processfile(
+            copy_template, options, str(source), equivalent, str(template)
+        )
+        assert template.read_bytes() == b"template-data+src"

@@ -136,6 +136,11 @@ This difference exists because:
 - When extracting strings from RC files (rc2po), RC files may be in various encodings, so autodetection is more convenient
 - When creating RC files from translations (po2rc), it's more common to work with UTF-8 templates in modern workflows
 
+The autodetection reads a file with non-ASCII characters as UTF-8 if it is
+valid UTF-8 without NUL bytes. Otherwise the encoding is guessed if the
+``chardet`` extra is installed. If a file is read in the wrong encoding,
+specify the right one with ``--charset``, for example ``--charset=cp1252``.
+
 If you are recovering translation using ``rc2po -t en.rc xx.rc xx.po`` then
 both en.rc and xx.rc need to be in the same encoding.
 
