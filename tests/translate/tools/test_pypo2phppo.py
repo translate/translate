@@ -50,6 +50,27 @@ msgstr[1] "I have {0} apples"
         assert 'msgstr[0] "I have %1$s apple"' in output
         assert 'msgstr[1] "I have %1$s apples"' in output
 
+    def test_single_header(self) -> None:
+        """The header of the input is kept and no second one is added."""
+        inputfile = rb"""
+msgid ""
+msgstr ""
+"Project-Id-Version: test 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Hello {0}"
+msgstr "Hallo {0}"
+        """
+        outputfile = BytesIO()
+        pypo2phppo.convertpy2php(inputfile, outputfile)
+        output = outputfile.getvalue().decode("utf-8")
+
+        assert output.count('msgid ""') == 1
+        assert "Project-Id-Version: test 1.0" in output
+        assert "Plural-Forms: nplurals=2; plural=(n != 1);" in output
+        assert 'msgid "Hello %1$s"' in output
+
 
 class TestPyPo2PhpPoCommand(test_convert.TestConvertCommand, TestPyPo2PhpPo):
     """Tests running actual pypo2phppo commands on files."""
