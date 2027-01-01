@@ -70,6 +70,10 @@ Options (po2csv):
 -o OUTPUT, --output=OUTPUT   write to OUTPUT in csv format
 -S, --timestamp       skip conversion if the output file has newer timestamp
 --columnorder=COLUMNORDER    specify the order and position of columns (location,source,target,context)
+--utf8-bom                  write a UTF-8 byte order mark for spreadsheet interoperability
+
+The byte order mark is optional; default output is unchanged. To import such a
+CSV explicitly, use ``csv2po --charset=utf-8-sig``.
 
 
 .. _csv2po#csv_file_layout:
