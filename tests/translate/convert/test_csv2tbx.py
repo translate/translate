@@ -70,6 +70,8 @@ class TestCSV2TBXCommand(test_convert.TestConvertCommand):
             ({"source_language": "fa"}, "fa", "xx"),
             ({"language": "fa-IR"}, "en", "fa-IR"),
             ({"source_language": "fa", "language": "en"}, "fa", "en"),
+            ({"source_language": "x-test", "language": "fa-IR"}, "x-test", "fa-IR"),
+            ({"language": "i-klingon"}, "en", "i-klingon"),
         ],
     )
     def test_languages(self, options, source, target) -> None:
@@ -97,10 +99,20 @@ class TestCSV2TBXCommand(test_convert.TestConvertCommand):
         assert result.units[0].getid() == "کتاب؛۱"
         assert result.units[0].getnotes() == "Info"
 
-    @pytest.mark.parametrize("language", ["", "fa IR", "fa--IR", "EN", "123"])
+    @pytest.mark.parametrize(
+        "language", ["", "fa IR", "fa--IR", "EN", "123", "a", "a-foo", "x", "i-madeup"]
+    )
     def test_invalid_language(self, language, capsys) -> None:
         self.create_testfile("terms.csv", "source,target\nBook,کتاب\n")
         with pytest.raises(SystemExit) as exc:
             self.run_command("terms.csv", "terms.tbx", language=language)
+        assert exc.value.code == 2
+        assert "language" in capsys.readouterr().err
+
+    @pytest.mark.parametrize("source_language", ["a", "a-foo", "x"])
+    def test_invalid_source_language(self, source_language, capsys) -> None:
+        self.create_testfile("terms.csv", "source,target\nBook,کتاب\n")
+        with pytest.raises(SystemExit) as exc:
+            self.run_command("terms.csv", "terms.tbx", source_language=source_language)
         assert exc.value.code == 2
         assert "language" in capsys.readouterr().err

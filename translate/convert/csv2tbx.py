@@ -112,10 +112,40 @@ def delimiter_callback(option, opt, value, parser) -> None:
     setattr(parser.values, option.dest, value)
 
 
+# RFC 5646 section 2.1: grandfathered tags with a single-letter primary subtag.
+_GRANDFATHERED_I_TAGS = {
+    "i-ami",
+    "i-bnn",
+    "i-default",
+    "i-enochian",
+    "i-hak",
+    "i-klingon",
+    "i-lux",
+    "i-mingo",
+    "i-navajo",
+    "i-pwn",
+    "i-tao",
+    "i-tay",
+    "i-tsu",
+}
+
+
+def _has_language_tag_shape(language: str) -> bool:
+    """Check basic subtag shape, not registry membership or full BCP 47 syntax."""
+    return (
+        language.lower() in _GRANDFATHERED_I_TAGS
+        or re.fullmatch(
+            r"[a-zA-Z]{2,8}(?:-[a-zA-Z0-9]{1,8})*|[xX](?:-[a-zA-Z0-9]{1,8})+",
+            language,
+        )
+        is not None
+    )
+
+
 class TBXOptionParser(convert.ConvertOptionParser):
     def verifyoptions(self, options) -> None:
         for language in (options.sourcelanguage, options.targetlanguage):
-            if not re.fullmatch(r"[a-zA-Z]{1,8}(?:-[a-zA-Z0-9]{1,8})*", language):
+            if not _has_language_tag_shape(language):
                 self.error(f"invalid language tag: {language!r}")
         if options.sourcelanguage.lower() == options.targetlanguage.lower():
             self.error("source and target languages must differ")
