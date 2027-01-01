@@ -274,7 +274,7 @@ msgstr "Ouvrir"
 
     def test_keep_missing_matches_kde_context_across_line_endings(self) -> None:
         snippet = b'msgid ""\n"_: action\\n"\n"Open"\nmsgstr "Ouvrir"\n'
-        template = snippet.replace(b'Ouvrir', b'').replace(b'\n', b'\r\n')
+        template = snippet.replace(b"Ouvrir", b"").replace(b"\n", b"\r\n")
         for _ in range(2):
             output = BytesIO()
             assert pomerge.mergestore(
