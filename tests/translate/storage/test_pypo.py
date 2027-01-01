@@ -1321,3 +1321,59 @@ msgstr "Monde"
         assert "Project-Id-Version: \u00d7\u00bd\n" in store.units[0].target
         assert "Last-Translator: Jos\u00e9\n" in store.units[0].target
         assert store.units[1].target == "Jos\u00e9"
+
+    def test_headerless_latin1_preserves_fallback(self) -> None:
+        """Test headerless Latin-1 input keeps compatibility fallback active."""
+        store = self.poparse(b'msgid "a"\nmsgstr "\xe9"\n')
+        assert store.encoding == "utf-8"
+        assert store.units[0].target == "é"
+
+        header_no_charset = (
+            b'msgid ""\nmsgstr ""\n'
+            b'"Last-Translator: Jos\xe9\\n"\n\n'
+            b'msgid "a"\nmsgstr "\xe9"\n'
+        )
+        store = self.poparse(header_no_charset)
+        assert store.encoding == "utf-8"
+        assert "Last-Translator: José\n" in store.units[0].target
+        assert store.units[1].target == "é"
+
+        ascii_then_latin1 = (
+            b'msgid "first"\nmsgstr "ok"\n\nmsgid "second"\nmsgstr "\xe9"\n'
+        )
+        store = self.poparse(ascii_then_latin1)
+        assert store.encoding == "utf-8"
+        assert store.units[1].target == "é"
+
+    def test_non_header_first_unit_ignores_charset(self) -> None:
+        """Test charset= text outside a PO header does not switch decoder."""
+        coffee_utf8 = "café".encode()
+        headerless = (
+            b'msgid "setting"\n'
+            b'msgstr "Use charset=ISO-8859-1 for this setting"\n\n'
+            b'msgid "coffee"\nmsgstr "' + coffee_utf8 + b'"\n'
+        )
+        store = self.poparse(headerless)
+        assert store.encoding == "utf-8"
+        assert poparser.get_header_charset(store.units[0]) == "utf-8"
+        assert store.units[1].target == "café"
+
+        with_context = (
+            b'msgctxt "meta"\n'
+            b'msgid ""\n'
+            b'msgstr "Content-Type: text/plain; charset=ISO-8859-1\\n"\n\n'
+            b'msgid "coffee"\nmsgstr "' + coffee_utf8 + b'"\n'
+        )
+        store = self.poparse(with_context)
+        assert store.encoding == "utf-8"
+        assert store.units[1].target == "café"
+
+        obsolete_header = (
+            b'#~ msgid ""\n'
+            b'#~ msgstr ""\n'
+            b'#~ "Content-Type: text/plain; charset=ISO-8859-1\\n"\n\n'
+            b'msgid "coffee"\nmsgstr "' + coffee_utf8 + b'"\n'
+        )
+        store = self.poparse(obsolete_header)
+        assert store.encoding == "utf-8"
+        assert store.units[1].target == "café"

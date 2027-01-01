@@ -417,9 +417,11 @@ def parse_unit(parse_state: PoParseState, unit: pounit | None = None) -> pounit 
     return None
 
 
-def get_header_charset(unit: pounit) -> str:
+def _extract_header_charset(unit: pounit) -> str | None:
     if (
-        isinstance(unit.msgstr, list)
+        not unit.obsolete
+        and unit.isheader()
+        and isinstance(unit.msgstr, list)
         and unit.msgstr
         and isinstance(unit.msgstr[0], str)
     ):
@@ -427,15 +429,23 @@ def get_header_charset(unit: pounit) -> str:
         charset_match = re.search(r"charset=\s*([^\s\n]+)", unit.target)
         if charset_match and (charset := charset_match.group(1)) != "CHARSET":
             return charset
+    return None
+
+
+def get_header_charset(unit: pounit) -> str:
     # fallback to utf-8
-    return "utf-8"
+    return _extract_header_charset(unit) or "utf-8"
 
 
 def parse_header(parse_state: PoParseState, store: pofile) -> pounit | None:
     first_unit = parse_unit(parse_state)
     if first_unit is None:
         return None
-    charset = get_header_charset(first_unit)
+    charset = _extract_header_charset(first_unit)
+    if charset is None:
+        # Keep the compatibility fallback active when no charset is declared.
+        store._encoding = "utf-8"
+        return first_unit
 
     # Configure store
     store._encoding = charset
