@@ -60,11 +60,15 @@ class po2csv:
         csvunit.target = inputunit.target.strings[1]
         return csvunit
 
-    def convertstore(self, inputstore, columnorder=None, escape_formulas=True):
+    def convertstore(
+        self, inputstore, columnorder=None, escape_formulas=True, *, utf8_bom=False
+    ):
         if columnorder is None:
             columnorder = ["location", "source", "target"]
         outputstore = csvl10n.csvfile(
-            fieldnames=columnorder, escape_formulas=escape_formulas
+            fieldnames=columnorder,
+            escape_formulas=escape_formulas,
+            encoding="utf-8-sig" if utf8_bom else "auto",
         )
         for inputunit in inputstore.units:
             outputunit = self.convertunit(inputunit)
@@ -78,7 +82,13 @@ class po2csv:
 
 
 def convertcsv(
-    inputfile, outputfile, templatefile, columnorder=None, escape_formulas=True
+    inputfile,
+    outputfile,
+    templatefile,
+    columnorder=None,
+    escape_formulas=True,
+    *,
+    utf8_bom=False,
 ) -> int:
     """Reads in inputfile using po, converts using po2csv, writes to outputfile."""
     # note that templatefile is not used, but it is required by the converter...
@@ -86,7 +96,9 @@ def convertcsv(
     if inputstore.isempty():
         return 0
     convertor = po2csv()
-    outputstore = convertor.convertstore(inputstore, columnorder, escape_formulas)
+    outputstore = convertor.convertstore(
+        inputstore, columnorder, escape_formulas, utf8_bom=utf8_bom
+    )
     outputstore.serialize(outputfile)
     return 1
 
@@ -123,6 +135,15 @@ def main(argv=None) -> None:
         action="store_false",
         help="preserve spreadsheet formula-like values in CSV output",
     )
+    parser.add_option(
+        "",
+        "--utf8-bom",
+        dest="utf8_bom",
+        action="store_true",
+        default=False,
+        help="write a UTF-8 byte order mark for spreadsheet interoperability",
+    )
+    parser.passthrough.append("utf8_bom")
     parser.passthrough.append("columnorder")
     parser.passthrough.append("escape_formulas")
     parser.run(argv)
