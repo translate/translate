@@ -24,9 +24,13 @@ fit into any other sub-category.
 from __future__ import annotations
 
 import re
+from typing import TYPE_CHECKING
 
 from .base import G, ParseCallback, ParseResult, Ph, StringElem
 from .interfaces import BasePlaceable
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 __all__ = (
     "AltAttrPlaceable",
@@ -41,6 +45,10 @@ class RegexParseMixin(BasePlaceable):
     regex: re.Pattern[str]
 
     @classmethod
+    def _iter_matches(cls, pstr: str) -> Iterator[re.Match[str]]:
+        return cls.regex.finditer(pstr)
+
+    @classmethod
     def parse(cls, pstr: str) -> ParseResult:
         """
         Parse a string into placeables based on a regular expression.
@@ -53,7 +61,7 @@ class RegexParseMixin(BasePlaceable):
         """
         matches: list[StringElem] = []
         oldend = 0
-        for match in cls.regex.finditer(pstr):
+        for match in cls._iter_matches(pstr):
             start, end = match.start(), match.end()
             if oldend != start:
                 matches.append(StringElem(pstr[oldend:start]))
@@ -239,10 +247,25 @@ class EmailPlaceable(RegexParseMixin, Ph):
     """Placeable handling emails."""
 
     istranslatable = False
+    _local_part = re.compile(r"[A-Za-z0-9][-a-zA-Z0-9._%]*")
     regex = re.compile(
-        r"((mailto:)|)[A-Za-z0-9]+[-a-zA-Z0-9._%]*@(([-A-Za-z0-9]+)\.)+[a-zA-Z]{2,4}"
+        rf"((mailto:)|){_local_part.pattern}@(([-A-Za-z0-9]+)\.)+[a-zA-Z]{{2,4}}"
     )
     # TODO: What about internationalised domain names? ;-)
+
+    @classmethod
+    def _iter_matches(cls, pstr: str) -> Iterator[re.Match[str]]:
+        # All suffixes of a candidate share the same end and potential domain.
+        # Retrying each suffix with finditer would take quadratic time.
+        pos = last_end = 0
+        while candidate := cls._local_part.search(pstr, pos):
+            start = candidate.start()
+            if pstr.endswith("mailto:", last_end, start):
+                start -= len("mailto:")
+            pos = candidate.end()
+            if pstr.startswith("@", pos) and (match := cls.regex.match(pstr, start)):
+                yield match
+                pos = last_end = match.end()
 
 
 class PunctuationPlaceable(RegexParseMixin, Ph):
