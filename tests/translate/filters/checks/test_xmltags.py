@@ -258,6 +258,15 @@ def test_xmltags_preserves_processing_instructions() -> None:
     assert fails(check, source, source.replace("hint", "other"))
 
 
+def test_xmltags_moves_processing_instructions_with_their_parent() -> None:
+    check = checks.StandardChecker().xmltags
+    first = '<a href="one"><?hint?><b>One</b></a>'
+    second = '<a href="two"><?hint?>Two</a>'
+    assert passes(check, first + second, second + first)
+    misplaced = '<a href="one"><b>One</b><?hint?></a>'
+    assert fails(check, first + second, second + misplaced, "Different XML tags")
+
+
 @mark.parametrize("declaration", ['<?xml version="1.0"?>', "<!DOCTYPE p>"])
 def test_xmltags_preserves_document_prolog_position(declaration: str) -> None:
     check = checks.StandardChecker().xmltags

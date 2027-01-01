@@ -138,18 +138,21 @@ def match_reordered_tags(source: list[_Tag], target: list[_Tag]) -> bool:
         # Walk backwards to match closing tags while treating void elements
         # and self-closing tags as leaves.
         nodes: list[int] = []
-        closing_tags: list[tuple[str, int]] = []
+        closing_tags: list[tuple[str, int, int]] = []
         for index, tag in enumerate(reversed(tags)):
             name = tag[0][0] or ""
             children: list[int] = []
             position = None
-            if name.startswith(("<?", "<!")):
-                # Declarations and processing instructions must stay in place.
+            if name.startswith("<!"):
+                # Declarations keep their document position.
                 position = index
+            elif name.startswith("<?"):
+                # Instructions move with their parent, keeping their local position.
+                position = index - closing_tags[-1][2] if closing_tags else index
             elif name.startswith("/"):
-                closing_tags.append((name[1:], len(nodes)))
+                closing_tags.append((name[1:], len(nodes), index))
             elif closing_tags and name == closing_tags[-1][0]:
-                _, start = closing_tags.pop()
+                _, start, _ = closing_tags.pop()
                 children = nodes[start:]
                 del nodes[start:]
             elif (
