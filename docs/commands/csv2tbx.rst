@@ -14,7 +14,8 @@ Usage
 
 ::
 
-  csv2tbx [--encoding=ENCODING] [--columnorder=COLUMNORDER] [--delimiter=DELIMITER] <csv> <tbx>
+  csv2tbx [--encoding=ENCODING] [--columnorder=COLUMNORDER] [--delimiter=DELIMITER]
+          [--source-language=LANG] [--language=LANG] <csv> <tbx>
 
 Where:
 
@@ -41,7 +42,16 @@ Options (csv2tbx):
                       override the encoding of the input file
 --columnorder=COLUMNORDER   specify the order and position of columns (comment,source,target)
 --delimiter=DELIMITER   use one field separator character instead of automatic detection
+--source-language=LANG   set the source language (default: en)
+-l LANG, --language=LANG   set the target language (default: xx)
 
+Use distinct language codes with hyphens for subtags. For example, to label
+a Persian source column and an English target column::
+
+  csv2tbx --source-language=fa-IR --language=en terms.csv terms.tbx
+
+The source code also sets the document language. These options label the
+existing columns without changing their order or translating their contents.
 
 .. _csv2tbx#csv_file_layout:
 
