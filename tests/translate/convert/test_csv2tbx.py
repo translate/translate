@@ -53,7 +53,7 @@ class TestCSV2TBXCommand(test_convert.TestConvertCommand):
             ("Door", "در"),
         ]
 
-    @pytest.mark.parametrize("delimiter", ["", "||", "\n", "\r", '"'])
+    @pytest.mark.parametrize("delimiter", ["", "||", "\n", "\r", "\0", '"'])
     def test_invalid_delimiter(self, delimiter, capsys) -> None:
         with pytest.raises(SystemExit) as exc:
             self.run_command(delimiter=delimiter)
