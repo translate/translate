@@ -25,8 +25,10 @@ for examples and usage instructions
 """
 
 import csv
+import re
 
 from translate.convert import convert
+from translate.misc.xml_helpers import setXMLlang
 from translate.storage import csvl10n, tbx
 
 
@@ -42,13 +44,15 @@ class csv2tbx:
         # Input decoding is handled by csvl10n.csvfile before conversion.
         self.charset = charset
 
-    def convertfile(self, csvfile):
+    def convertfile(self, csvfile, sourcelanguage="en", targetlanguage="xx"):
         """
         Converts a csvfile to a tbxfile, and returns it. uses templatepo if
         given at construction.
         """
         mightbeheader = True
-        self.tbxfile = tbx.tbxfile()
+        self.tbxfile = tbx.tbxfile(
+            sourcelanguage=sourcelanguage, targetlanguage=targetlanguage
+        )
         for csvunit in csvfile.units:
             if mightbeheader:
                 # ignore typical header strings...
@@ -61,6 +65,11 @@ class csv2tbx:
                 ):
                     continue
             term = tbx.tbxunit.buildfromunit(csvunit)
+            # buildfromunit creates detached source and target nodes with default tags.
+            for node, language in zip(
+                term.getlanguageNodes(), (sourcelanguage, targetlanguage), strict=False
+            ):
+                setXMLlang(node, language)
             # TODO: we might want to get the location or other information
             # from CSV
             self.tbxfile.addunit(term)
@@ -68,7 +77,14 @@ class csv2tbx:
 
 
 def convertcsv(
-    inputfile, outputfile, templatefile, charset=None, columnorder=None, delimiter=None
+    inputfile,
+    outputfile,
+    templatefile,
+    charset=None,
+    columnorder=None,
+    delimiter=None,
+    sourcelanguage="en",
+    targetlanguage="xx",
 ) -> int:
     """
     Reads in inputfile using csvl10n, converts using csv2tbx, writes to
@@ -81,7 +97,7 @@ def convertcsv(
         inputfile, fieldnames=columnorder, encoding=charset or "auto", dialect=dialect
     )
     convertor = csv2tbx()
-    outputstore = convertor.convertfile(inputstore)
+    outputstore = convertor.convertfile(inputstore, sourcelanguage, targetlanguage)
     if len(outputstore.units) == 0:
         return 0
     outputstore.serialize(outputfile)
@@ -96,14 +112,21 @@ def delimiter_callback(option, opt, value, parser) -> None:
     setattr(parser.values, option.dest, value)
 
 
+class TBXOptionParser(convert.ConvertOptionParser):
+    def verifyoptions(self, options) -> None:
+        for language in (options.sourcelanguage, options.targetlanguage):
+            if not re.fullmatch(r"[a-zA-Z]{1,8}(?:-[a-zA-Z0-9]{1,8})*", language):
+                self.error(f"invalid language tag: {language!r}")
+        if options.sourcelanguage.lower() == options.targetlanguage.lower():
+            self.error("source and target languages must differ")
+
+
 def main(argv=None) -> None:
     formats = {
         ("csv", "tbx"): ("tbx", convertcsv),
         ("csv", None): ("tbx", convertcsv),
     }
-    parser = convert.ConvertOptionParser(
-        formats, usetemplates=False, description=__doc__
-    )
+    parser = TBXOptionParser(formats, usetemplates=False, description=__doc__)
     parser.add_encoding_option(
         aliases=("--charset",),
         dest="charset",
@@ -124,6 +147,22 @@ def main(argv=None) -> None:
         help="use a single field separator instead of automatic detection",
     )
     parser.passthrough.append("delimiter")
+    parser.add_option(
+        "--source-language",
+        dest="sourcelanguage",
+        default="en",
+        metavar="LANG",
+        help="set the source language code (default: en)",
+    )
+    parser.add_option(
+        "-l",
+        "--language",
+        dest="targetlanguage",
+        default="xx",
+        metavar="LANG",
+        help="set the target language code (default: xx)",
+    )
+    parser.passthrough.extend(["sourcelanguage", "targetlanguage"])
     parser.run(argv)
 
 
