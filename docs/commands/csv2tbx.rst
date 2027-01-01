@@ -14,7 +14,7 @@ Usage
 
 ::
 
-  csv2tbx [--encoding=ENCODING] [--columnorder=COLUMNORDER] <csv> <tbx>
+  csv2tbx [--encoding=ENCODING] [--columnorder=COLUMNORDER] [--delimiter=DELIMITER] <csv> <tbx>
 
 Where:
 
@@ -40,6 +40,7 @@ Options (csv2tbx):
 --encoding=ENCODING, --charset=ENCODING
                       override the encoding of the input file
 --columnorder=COLUMNORDER   specify the order and position of columns (comment,source,target)
+--delimiter=DELIMITER   use one field separator character instead of automatic detection
 
 
 .. _csv2tbx#csv_file_layout:
@@ -47,8 +48,15 @@ Options (csv2tbx):
 CSV file layout
 ===============
 
-The CSV file is expected to have three columns (separated by commas, not other
-characters like semicolons), of which the default layout is
+By default, csv2tbx detects the separator. For a UTF-8 glossary separated
+by Arabic semicolons, specify the character explicitly::
+
+  csv2tbx --encoding=utf-8 --delimiter="؛" terms.csv terms.tbx
+
+Double-quote fields containing the separator. Multi-character separators,
+line breaks, NUL and the double quote are unsupported as delimiters.
+
+The default three-column layout is
 
 +--------+-----------------+-------------------------------------------------+
 | Column | Data            | Description                                     |
