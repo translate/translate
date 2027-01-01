@@ -1609,3 +1609,55 @@ class TestXLIFFfile(test_base.TestTranslationStore):
         assert "XLIFF 2" in str(exc_info.value)
         assert "namespace" in str(exc_info.value)
         assert "xliff2.Xliff2File" in str(exc_info.value)
+
+    def test_setcontext_writes_the_msgctxt_group(self) -> None:
+        """setcontext() updates the x-po-msgctxt group and getcontext() reads it back."""
+        xlfsource = """<?xml version="1.0" encoding="utf-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:1.1" version="1.1">
+  <file datatype="po" source-language="en" target-language="af" original="app">
+    <body>
+      <trans-unit id="1">
+        <source>Open</source>
+        <target>Open die deur</target>
+        <context-group name="po-msgctxt" purpose="information">
+          <context context-type="x-po-msgctxt">verb</context>
+        </context-group>
+      </trans-unit>
+    </body>
+  </file>
+</xliff>
+"""
+        unit = self.StoreClass.parsestring(xlfsource).units[0]
+        assert unit.getcontext() == "verb"
+
+        unit.setcontext("noun")
+        assert unit.getcontext() == "noun"
+        assert "noun" in etree.tostring(unit.xmlelement, encoding="unicode")
+
+        unit.setcontext("")
+        assert unit.getcontext() == ""
+        assert "x-po-msgctxt" not in etree.tostring(unit.xmlelement, encoding="unicode")
+
+    def test_setcontext_creates_the_msgctxt_group_before_alt_trans(self) -> None:
+        """setcontext() creates the missing group ahead of any alt-trans."""
+        xlfsource = """<?xml version="1.0" encoding="utf-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:1.1" version="1.1">
+  <file datatype="po" source-language="en" target-language="af" original="app">
+    <body>
+      <trans-unit id="1">
+        <source>Open</source>
+        <target>Open die deur</target>
+        <alt-trans>
+          <source>Open up</source>
+          <target>Maak oop</target>
+        </alt-trans>
+      </trans-unit>
+    </body>
+  </file>
+</xliff>
+"""
+        unit = self.StoreClass.parsestring(xlfsource).units[0]
+        unit.setcontext("verb")
+        children = [etree.QName(child).localname for child in unit.xmlelement]
+        assert children == ["source", "target", "context-group", "alt-trans"]
+        assert unit.getcontext() == "verb"

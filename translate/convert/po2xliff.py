@@ -69,13 +69,18 @@ class po2xliff:
             else:
                 unit.markapproved(False)
 
-            for alternative in inputunit.getalttrans():
-                self.addalttrans(unit, alternative)
-
             # Handle #: location comments
             for location in inputunit.getlocations():
                 unit.createcontextgroup(
                     "po-reference", self.contextlist(location), purpose="location"
+                )
+
+            # Handle msgctxt. getcontext() also returns KDE-style msgid
+            # comments, which are not a context, so read the msgctxt itself.
+            context = inputunit.getpreviouscontext()
+            if context:
+                unit.createcontextgroup(
+                    "po-msgctxt", [("x-po-msgctxt", context)], purpose="information"
                 )
 
             # Handle #. automatic comments
@@ -95,6 +100,13 @@ class po2xliff:
                 "po-entry", [("x-po-trancomment", comment)], purpose="information"
             )
             unit.addnote(comment, origin="po-translator")
+
+        # Handle the previous msgid and msgctxt last: the XLIFF 1.1 schema
+        # puts alt-trans after every context-group and note, so the
+        # alternatives cannot be written before the groups above.
+        if not inputunit.isheader():
+            for alternative in inputunit.getalttrans():
+                self.addalttrans(unit, alternative)
 
         return unit
 

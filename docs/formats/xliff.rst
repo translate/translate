@@ -56,6 +56,28 @@ source documents and localisation formats.
   `representation guide
   <https://www.icu-project.org/repos/icu/icuhtml/trunk/design/locale/xliff-profile-icuresourcebundle-1.2.htm>`_
 
+.. _xliff#po_msgctxt:
+
+PO msgctxt
+----------
+
+``po2xliff`` writes the ``msgctxt`` of a PO entry as a context group named
+``po-msgctxt``, with the context type ``x-po-msgctxt``:
+
+.. code-block:: xml
+
+   <context-group name="po-msgctxt" purpose="information">
+     <context context-type="x-po-msgctxt">verb</context>
+   </context-group>
+
+``xliff2po`` reads that group back into the ``msgctxt`` of the converted entry,
+so two entries that share a ``msgid`` and differ only in context stay separate
+units after a round trip.
+
+An empty ``msgctxt`` cannot round-trip: it is written as no context group at
+all, and ``pounit.setcontext("")`` clears the context instead of storing an
+empty one, so the entry comes back with no ``msgctxt``.
+
 .. _xliff#apple_xliff:
 
 Apple XLIFF
