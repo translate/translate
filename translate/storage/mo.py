@@ -42,6 +42,7 @@ in very small files.
 from __future__ import annotations
 
 import array
+import codecs
 import re
 import struct
 
@@ -132,9 +133,27 @@ class mofile(poheader.poheader, base.TranslationStore):
 
     def __init__(self, inputfile=None, **kwargs) -> None:
         super().__init__(**kwargs)
+        self._explicit_encoding = self._encoding
         self.filename = ""
         if inputfile is not None:
             self.parse(inputfile)
+
+    @property
+    def encoding(self):
+        return super().encoding
+
+    @encoding.setter
+    def encoding(self, value) -> None:
+        if value == "CHARSET" or value is None:
+            return
+        self._set_encoding_value(value)
+        self._explicit_encoding = self._encoding
+
+    def _set_encoding_value(self, value) -> None:
+        # Update store encoding directly so header-detected charsets do not overwrite caller settings.
+        setter = base.TranslationStore.encoding.fset
+        assert setter is not None
+        setter(self, value)
 
     def serialize(self, out) -> None:
         """Output a string representation of the MO data file."""
@@ -323,6 +342,8 @@ class mofile(poheader.poheader, base.TranslationStore):
             raise base.ParseError(
                 f"Unable to process version {version_maj}.{version_min} MO files"
             )
+        # Reset encoding to the caller-configured value so reusing a store does not keep a previous file's charset.
+        self._encoding = self._explicit_encoding
         descriptor = struct.Struct(f"{endian}ii")
         self._check_descriptors(content, descriptor, lenkeys, startkey, startvalue)
         for i in range(lenkeys):
@@ -335,14 +356,27 @@ class mofile(poheader.poheader, base.TranslationStore):
             source = content[koffset : koffset + klength]
             context = None
             if b"\x04" in source:
-                context, source = source.split(b"\x04")
+                context, source = source.split(b"\x04", 1)
             # Still need to handle KDE comments
-            if not source:
+            if context is None and not source:
                 charset = re.search(
                     rb"charset=([^\s]+)", content[voffset : voffset + vlength]
                 )
                 if charset:
-                    self.encoding = charset.group(1).decode()
+                    try:
+                        encoding = charset.group(1).decode("ascii")
+                    except UnicodeDecodeError as error:
+                        raise base.ParseError(
+                            f"Unsupported charset in MO header: {charset.group(1)!r}"
+                        ) from error
+                    if encoding != "CHARSET":
+                        try:
+                            codecs.lookup(encoding)
+                        except LookupError as error:
+                            raise base.ParseError(
+                                f"Unsupported charset in MO header: {charset.group(1)!r}"
+                            ) from error
+                        self._set_encoding_value(encoding)
             source = multistring([s.decode(self.encoding) for s in source.split(b"\0")])
             target = multistring(
                 [
