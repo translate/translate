@@ -287,6 +287,18 @@ msgstr "Ouvrir"
             assert archived.getid() == pypo.pofile(snippet).units[0].getid()
             assert archived.target == "Ouvrir"
 
+    def test_keep_missing_preserves_template_wrapping_without_comments(self) -> None:
+        template = pypo.pofile(b'msgid ""\n"_: long context\\n"\n"Open"\nmsgstr ""\n')
+        snippet = pypo.pofile(
+            b'msgid ""\n"_: long "\n"context\\n"\n"Open"\nmsgstr "Ouvrir"\n'
+        )
+        original = template.units[0].msgidcomments.copy()
+        pomerge.mergestores(
+            template, snippet, False, False, mergecomments=False, keep_missing=True
+        )
+        assert template.units[0].target == "Ouvrir"
+        assert template.units[0].msgidcomments == original
+
     def test_keep_missing_prefers_active_entry(self) -> None:
         snippet = b'msgid "Open"\nmsgstr "Ouvrir"\n'
         template = b'msgid "Open"\nmsgstr ""\n\n#~ msgid "Open"\n#~ msgstr "Ouvert"\n'

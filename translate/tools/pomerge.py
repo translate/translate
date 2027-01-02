@@ -98,7 +98,7 @@ def mergestores(
                 continue
             if not mergefuzzy and unit2.isfuzzy():
                 continue
-            if keep_missing and unit2.msgidcomments:
+            if keep_missing and mergecomments and unit2.msgidcomments:
                 # Equal KDE contexts can wrap differently after a round trip.
                 # Align the fragments so merge() won't append them as new comments.
                 unit1.msgidcomments = unit2.msgidcomments.copy()
