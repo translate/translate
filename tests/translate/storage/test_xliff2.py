@@ -1055,3 +1055,148 @@ class TestXLIFF2file(test_base.TestTranslationStore):
         assert "XLIFF 1" in str(exc_info.value)
         assert "namespace" in str(exc_info.value)
         assert "xliff.xlifffile" in str(exc_info.value)
+
+    def test_removeunit_removes_empty_unit_element(self) -> None:
+        """Removing the sole segment removes the enclosing <unit> and its notes."""
+        xliff2_content = b"""<?xml version="1.0" encoding="UTF-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:2.0" version="2.0" srcLang="en" trgLang="de">
+  <file id="f1">
+    <unit id="greeting">
+      <notes>
+        <note category="description">Shown on the start page.</note>
+      </notes>
+      <segment>
+        <source>Hello</source>
+        <target>Hallo</target>
+      </segment>
+    </unit>
+    <unit id="farewell">
+      <segment>
+        <source>Bye</source>
+        <target>Tschuess</target>
+      </segment>
+    </unit>
+  </file>
+</xliff>
+"""
+        store = xliff2.Xliff2File.parsestring(xliff2_content)
+        removed = store.units[0]
+        store.removeunit(removed)
+
+        assert len(store.units) == 1
+        assert (
+            bytes(store).decode()
+            == """<?xml version="1.0" encoding="UTF-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:2.0" version="2.0" srcLang="en" trgLang="de">
+  <file id="f1">
+    <unit id="farewell">
+      <segment>
+        <source>Bye</source>
+        <target>Tschuess</target>
+      </segment>
+    </unit>
+  </file>
+</xliff>
+"""
+        )
+        # Re-adding the detached unit preserves its id and notes without duplicate <unit>.
+        assert removed.getid() == "greeting"
+        assert removed.getnotes(origin="description") == "Shown on the start page."
+        other = xliff2.Xliff2File()
+        other.addunit(removed)
+        reloaded = xliff2.Xliff2File.parsestring(bytes(other))
+        assert reloaded.units[0].getid() == "greeting"
+        assert reloaded.units[0].getnotes(origin="description") == (
+            "Shown on the start page."
+        )
+
+    def test_removeunit_multi_segment_and_ignorable(self) -> None:
+        """Keep <unit> while another segment remains; remove it after the last segment."""
+        xliff2_content = b"""<?xml version="1.0" encoding="UTF-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:2.0" version="2.0" srcLang="en" trgLang="fr">
+  <file id="f1">
+    <group id="g1">
+      <unit id="u1">
+        <notes>
+          <note>Shared note</note>
+        </notes>
+        <segment id="s1">
+          <source>First.</source>
+        </segment>
+        <ignorable>
+          <source> </source>
+        </ignorable>
+        <segment id="s2">
+          <source>Second.</source>
+        </segment>
+      </unit>
+    </group>
+  </file>
+</xliff>
+"""
+        store = xliff2.Xliff2File.parsestring(xliff2_content)
+        assert len(store.units) == 2
+
+        store.removeunit(store.units[0])
+        after_first = bytes(store).decode()
+        assert '<unit id="u1">' in after_first
+        assert "<note>Shared note</note>" in after_first
+        assert '<segment id="s1">' not in after_first
+        assert '<segment id="s2">' in after_first
+
+        store.removeunit(store.units[0])
+        after_second = bytes(store).decode()
+        assert '<unit id="u1">' not in after_second
+        assert "<note>Shared note</note>" not in after_second
+        assert "<ignorable>" not in after_second
+        assert '<group id="g1"' in after_second
+
+    def test_removeunit_allows_reusing_unit_id(self) -> None:
+        """Removing a unit and adding one with the same ID produces a single <unit>."""
+        store = xliff2.Xliff2File()
+        first = store.addsourceunit("Old text")
+        first.setid("u1")
+        store.removeunit(first)
+
+        replacement = store.addsourceunit("New text")
+        replacement.setid("u1")
+
+        output = bytes(store).decode()
+        assert output.count('id="u1"') == 1
+        reloaded = xliff2.Xliff2File.parsestring(bytes(store))
+        assert len(reloaded.units) == 1
+        assert reloaded.units[0].getid() == "u1"
+        assert reloaded.units[0].source == "New text"
+
+    def test_removeunit_updates_auto_segment_id_and_rejects_foreign_unit(self) -> None:
+        """Removing an unnamed segment updates remaining IDs; foreign units raise ValueError."""
+        xliff2_content = f"""<?xml version="1.0" encoding="UTF-8"?>
+<xliff xmlns="{ALTERNATE_NAMESPACE}" version="2.0" srcLang="en">
+  <file id="f1">
+    <unit id="u1">
+      <segment>
+        <source>First.</source>
+      </segment>
+      <segment>
+        <source>Second.</source>
+      </segment>
+    </unit>
+  </file>
+</xliff>
+""".encode()
+        store = xliff2.Xliff2File.parsestring(xliff2_content)
+        assert store.findid("u1::segment-1") is store.units[0]
+        assert store.findid("u1::segment-2") is store.units[1]
+
+        foreign = xliff2.Xliff2Unit("Foreign")
+        foreign.setid("u1")
+        with pytest.raises(ValueError, match="not in list"):
+            store.removeunit(foreign)
+        assert len(store.units) == 2
+
+        store.removeunit(store.units[0])
+        assert store.findid("u1::segment-1") is None
+        assert store.findid("u1") is store.units[0]
+
+        store.removeunit(store.units[0])
+        assert b"<unit" not in bytes(store)
