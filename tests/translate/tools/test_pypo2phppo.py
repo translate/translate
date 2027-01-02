@@ -71,6 +71,24 @@ msgstr "Hallo {0}"
         assert "Plural-Forms: nplurals=2; plural=(n != 1);" in output
         assert 'msgid "Hello %1$s"' in output
 
+    def test_header_charset(self) -> None:
+        """The output is written in the charset that the kept header names."""
+        inputfile = """
+msgid ""
+msgstr ""
+"Last-Translator: José\\n"
+"Content-Type: text/plain; charset=ISO-8859-1\\n"
+
+msgid "Coffee {0}"
+msgstr "Café {0}"
+        """.encode("iso-8859-1")
+        outputfile = BytesIO()
+        pypo2phppo.convertpy2php(inputfile, outputfile)
+        output = outputfile.getvalue().decode("iso-8859-1")
+
+        assert "charset=ISO-8859-1" in output
+        assert 'msgstr "Café %1$s"' in output
+
 
 class TestPyPo2PhpPoCommand(test_convert.TestConvertCommand, TestPyPo2PhpPo):
     """Tests running actual pypo2phppo commands on files."""

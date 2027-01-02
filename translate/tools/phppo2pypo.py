@@ -43,7 +43,9 @@ class phppo2pypo:
         This method ignores strings with %s as both languages will recognize that.
         """
         # Without a header in the input, the default header is used.
-        thetargetfile = po.pofile(noheader=inputstore.header() is not None)
+        thetargetfile = po.pofile(
+            noheader=inputstore.header() is not None, encoding=inputstore.encoding
+        )
 
         for unit in inputstore.units:
             newunit = self.convertunit(unit)
