@@ -32,6 +32,10 @@ but not saved in round trip):
 
       foo: True
 
+  :doc:`po2yaml </commands/yaml2po>` keeps the type of template booleans and
+  integers that the translation does not change. A different translation is
+  written as a string.
+
 When importing Ruby YAML translations from PO, the catalog's ``Plural-Forms``
 header determines the order of translated values. The converter compares
 integer examples against the locale's gettext rule. If that rule is unavailable

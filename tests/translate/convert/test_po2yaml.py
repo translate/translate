@@ -112,6 +112,10 @@ msgstr ""
 msgid "True"
 msgstr "Vrai"
 
+#: retries
+msgid "0"
+msgstr "1"
+
 #: sizes->[0]
 msgid "10"
 msgstr ""
@@ -125,6 +129,7 @@ draft: false
 comments: true
 limit: 0
 answer: true
+retries: 0
 sizes:
 - 10
 - large
@@ -134,6 +139,7 @@ draft: false
 comments: true
 limit: 0
 answer: Vrai
+retries: '1'
 sizes:
 - 10
 - grand
@@ -564,6 +570,10 @@ msgstr ""
 msgid "True"
 msgstr "Vrai"
 
+#: retries
+msgid "0"
+msgstr "1"
+
 #: sizes->[0]
 msgid "10"
 msgstr ""
@@ -578,6 +588,7 @@ msgstr "grand"
   comments: true
   limit: 0
   answer: true
+  retries: 0
   sizes:
   - 10
   - large
@@ -588,9 +599,33 @@ msgstr "grand"
   comments: true
   limit: 0
   answer: Vrai
+  retries: '1'
   sizes:
   - 10
   - grand
+"""
+        assert expected_output == self._convert_to_string(input_string, template_string)
+
+    def test_plural_translation_of_integer(self) -> None:
+        """A plural is kept even if its first form equals the template integer."""
+        input_string = """msgid ""
+msgstr ""
+"Language: en\\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\\n"
+
+#: count
+msgid "1"
+msgid_plural "many"
+msgstr[0] "1"
+msgstr[1] "several"
+"""
+        template_string = """en:
+  count: 1
+"""
+        expected_output = """en:
+  count:
+    one: '1'
+    other: several
 """
         assert expected_output == self._convert_to_string(input_string, template_string)
 

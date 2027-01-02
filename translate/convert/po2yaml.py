@@ -207,7 +207,12 @@ class po2yaml:
     ) -> None:
         """Write an unchanged boolean or integer as such instead of as a string."""
         value = template_unit._get_original_value(template_root)
-        if isinstance(value, int) and target_unit.target == template_unit.target:
+        # A multistring equals a string if its first plural form does.
+        if (
+            isinstance(value, int)
+            and not isinstance(target_unit.target, multistring)
+            and target_unit.target == template_unit.target
+        ):
             target_unit.target = value
 
     def _keep_untranslatable_values(self, unit_paths) -> None:
