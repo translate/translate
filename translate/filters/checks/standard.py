@@ -153,15 +153,19 @@ def _inside_curly_evidence(text: str) -> int:
     A ” closing a pre-existing pair, or an inner “...” or ‘...’ pair,
     is evidence that such content may be rendered with curly quotes;
     marks outside any guillemet pair, and lone single quotes without
-    a counterpart, are not.
+    a counterpart in the same guillemet pair, are not.
     """
     depth = 0
     doubles = 0
+    singles = 0
     opens = closes = 0
     for char in text:
         if char == "«":
             depth += 1
         elif char == "»":
+            if depth == 1:
+                singles += 2 * min(opens, closes)
+                opens = closes = 0
             depth = max(0, depth - 1)
         elif depth >= 1:
             if char in "“”":
@@ -170,7 +174,9 @@ def _inside_curly_evidence(text: str) -> int:
                 opens += 1
             elif char == "’":
                 closes += 1
-    return doubles + 2 * min(opens, closes)
+    if depth:
+        singles += 2 * min(opens, closes)
+    return doubles + singles
 
 
 def _credit_lone_single_openers(text: str, budget: int) -> str:

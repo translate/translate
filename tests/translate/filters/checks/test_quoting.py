@@ -303,6 +303,40 @@ def test_preexisting_guillemet_pair_credit_scope(language: str) -> None:
 
 
 @mark.parametrize("language", ["fa", "fr", "vi"])
+def test_preexisting_guillemet_pair_credit_per_pair(language: str) -> None:
+    """Test that the inside evidence is counted per guillemet pair."""
+    checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage=language))
+    # A lone ‘ in one pre-existing pair and a lone ’ in another do not
+    # form an inner pair: they fund no curly rendering of the pairs
+    # created by the conversion.
+    assert fails(
+        checker.singlequoting,
+        "'w0' and «a ‘w1 b» and «a w2’ b» end",
+        "«w0» and “w1” and “w2” end",
+        "Expected guillemets (« »)",
+    )
+    assert passes(
+        checker.doublequoting,
+        "'w0' and «a ‘w1 b» and «a w2’ b» end",
+        "«w0» and “w1” and “w2” end",
+    )
+    # Several lone quotes split across pairs are no evidence either.
+    assert fails(
+        checker.singlequoting,
+        "'w0' and «a ‘x ‘y b» and «c x’ y’ d» end",
+        "«w0» and “x” and “y” end",
+        "Expected guillemets (« »)",
+    )
+    # A complete inner pair inside a single guillemet pair is
+    # evidence: it funds the curly rendering of the converted pair.
+    assert passes(
+        checker.singlequoting,
+        "'w0' and «a ‘w1’ b» end",
+        "“w0” and «a ‘w1’ b» end",
+    )
+
+
+@mark.parametrize("language", ["fa", "fr", "vi"])
 @mark.parametrize(
     ("source", "target", "valid"),
     [
