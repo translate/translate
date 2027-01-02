@@ -170,6 +170,7 @@ class TestPO2CSVCommand(test_convert.TestConvertCommand, TestPO2CSV):
         "--columnorder=COLUMNORDER",
         "--escape-formulas",
         "--no-escape-formulas",
+        "--utf8-bom",
     ]
 
     def test_backslash_round_trip(self) -> None:
@@ -216,6 +217,29 @@ class TestPO2CSVCommand(test_convert.TestConvertCommand, TestPO2CSV):
 "Context","Same","Target"
 """
         )
+
+    def test_optional_utf8_bom(self) -> None:
+        pocontent = (
+            'msgid "Fee"\nmsgstr "هزینه ۱۷۵٫۵۰"\n\nmsgid "=A1"\nmsgstr "@target"\n'
+        )
+        self.create_testfile("test.po", pocontent)
+        self.run_command("test.po", "default.csv")
+        self.run_command("test.po", "bom.csv", utf8_bom=True)
+        default = self.read_testfile("default.csv")
+        marked = self.read_testfile("bom.csv")
+        assert not default.startswith(b"\xef\xbb\xbf")
+        assert marked == b"\xef\xbb\xbf" + default
+        assert "هزینه ۱۷۵٫۵۰" in marked.decode("utf-8-sig")
+        assert b"'=A1" in marked
+        assert b"'@target" in marked
+
+        self.run_command("test.po", "raw.csv", utf8_bom=True, no_escape_formulas=True)
+        raw = self.read_testfile("raw.csv")
+        assert raw.startswith(b"\xef\xbb\xbf")
+        assert b"'=A1" not in raw
+        assert b"'@target" not in raw
+        assert b'"=A1"' in raw
+        assert b'"@target"' in raw
 
     def test_no_escape_formulas(self) -> None:
         pocontent = 'msgid "=SUM(1,1)"\nmsgstr "@target"\n'
