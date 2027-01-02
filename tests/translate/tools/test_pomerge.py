@@ -3,7 +3,7 @@ from io import BytesIO
 import pytest
 from pytest import mark
 
-from translate.storage import po, xliff
+from translate.storage import po, pypo, xliff
 from translate.tools import pomerge
 
 
@@ -36,6 +36,7 @@ class TestPOMerge:
         mergeblanks="yes",
         mergefuzzy="yes",
         mergecomments="yes",
+        keep_missing=False,
     ):
         """Merges the sources of the given files and returns a new pofile object."""
         templatefile = BytesIO(templatesource.encode())
@@ -48,6 +49,7 @@ class TestPOMerge:
             mergeblanks=mergeblanks,
             mergefuzzy=mergefuzzy,
             mergecomments=mergecomments,
+            keep_missing=keep_missing,
         )
         outputpostring = outputfile.getvalue()
         return po.pofile(outputpostring)
@@ -222,6 +224,255 @@ msgstr "Dimpled Ring"
         pofile = self.mergestore(templatepo, inputpo)
         print(pofile)
         assert bytes(pofile).decode("utf-8") == expectedpo
+
+    def test_keep_missing_translations_as_obsolete(self) -> None:
+        template = 'msgctxt "verb"\nmsgid "Open"\nmsgstr ""\n'
+        snippet = """msgctxt "status"
+msgid "Open"
+msgstr "Ouvert"
+
+msgctxt "verb"
+msgid "Open"
+msgstr "Ouvrir"
+"""
+        output = self.mergestore(template, snippet, keep_missing=True)
+        active, obsolete = output.units
+        assert active.target == "Ouvrir"
+        assert not active.isobsolete()
+        assert obsolete.isobsolete()
+        assert obsolete.getcontext() == "status"
+        assert obsolete.target == "Ouvert"
+
+        repeated = self.mergestore(bytes(output).decode(), snippet, keep_missing=True)
+        assert bytes(repeated) == bytes(output)
+
+    @pytest.mark.parametrize("comments", ["yes", "no"])
+    @pytest.mark.parametrize("context", ["", 'msgctxt "Menu: "\n'])
+    def test_keep_missing_kde_context_once(self, comments: str, context: str) -> None:
+        template = 'msgid "Other"\nmsgstr "Autre"\n'
+        snippet = (
+            f'# Translator note\n{context}msgid ""\n'
+            '"_: action\\n"\n"Open"\nmsgstr "Ouvrir"\n'
+        )
+        original = pypo.pofile(snippet.encode()).units[0]
+        for _ in range(2):
+            output = BytesIO()
+            assert pomerge.mergestore(
+                BytesIO(snippet.encode()),
+                output,
+                BytesIO(template.encode()),
+                mergecomments=comments,
+                keep_missing=True,
+            )
+            template = output.getvalue().decode()
+            _, archived = pypo.pofile(output.getvalue()).units
+            assert archived.isobsolete()
+            assert not archived.isfuzzy()
+            assert archived.getid() == original.getid()
+            assert archived.target == "Ouvrir"
+            assert ("# Translator note" in template) == (comments == "yes")
+
+    def test_keep_missing_wrapped_kde_context(self) -> None:
+        snippet = b'msgid ""\n"_: long "\n"context\\n"\n"Open"\nmsgstr "Ouvrir"\n'
+        template = b'msgid "Other"\nmsgstr "Autre"\n'
+        for _ in range(2):
+            output = BytesIO()
+            assert pomerge.mergestore(
+                BytesIO(snippet), output, BytesIO(template), keep_missing=True
+            )
+            template = output.getvalue()
+            _, archived = pypo.pofile(template).units
+            assert archived.isobsolete()
+            assert not archived.isfuzzy()
+            assert archived.getid() == pypo.pofile(snippet).units[0].getid()
+            assert archived.target == "Ouvrir"
+
+    def test_keep_missing_preserves_template_wrapping_without_comments(self) -> None:
+        template = pypo.pofile(b'msgid ""\n"_: long context\\n"\n"Open"\nmsgstr ""\n')
+        snippet = pypo.pofile(
+            b'msgid ""\n"_: long "\n"context\\n"\n"Open"\nmsgstr "Ouvrir"\n'
+        )
+        original = template.units[0].msgidcomments.copy()
+        pomerge.mergestores(
+            template, snippet, False, False, mergecomments=False, keep_missing=True
+        )
+        assert template.units[0].target == "Ouvrir"
+        assert template.units[0].msgidcomments == original
+        output = BytesIO()
+        template.serialize(output)
+        assert (
+            output.getvalue()
+            == b'msgid ""\n"_: long context\\n"\n"Open"\nmsgstr "Ouvrir"\n'
+        )
+
+    @pytest.mark.parametrize("active_first", [True, False])
+    def test_keep_missing_archives_active_input(self, active_first: bool) -> None:
+        active = 'msgid "Open"\nmsgstr "Ouvrir"\n'
+        old = '#~ msgid "Open"\n#~ msgstr "Ouvert"\n'
+        entries = (active, old) if active_first else (old, active)
+        output = self.mergestore(
+            'msgid "Other"\nmsgstr "Autre"\n', "\n".join(entries), keep_missing=True
+        )
+        _, archived = output.units
+        assert archived.isobsolete()
+        assert archived.target == "Ouvrir"
+
+    def test_keep_missing_matches_changed_plural(self) -> None:
+        template = (
+            'msgctxt "count"\nmsgid "file"\nmsgid_plural "all files"\n'
+            'msgstr[0] ""\nmsgstr[1] ""\n'
+        )
+        snippet = (
+            'msgctxt "count"\nmsgid "file"\nmsgid_plural "files"\n'
+            'msgstr[0] "fichier"\nmsgstr[1] "fichiers"\n'
+        )
+        (merged,) = self.mergestore(template, snippet, keep_missing=True).units
+        assert not merged.isobsolete()
+        assert merged.isfuzzy()
+        assert merged.source.strings == ["file", "all files"]
+        assert merged.target.strings == ["fichier", "fichiers"]
+
+    def test_keep_missing_prefers_active_entry(self) -> None:
+        snippet = b'msgid "Open"\nmsgstr "Ouvrir"\n'
+        template = b'msgid "Open"\nmsgstr ""\n\n#~ msgid "Open"\n#~ msgstr "Ouvert"\n'
+        output = BytesIO()
+        assert pomerge.mergestore(
+            BytesIO(snippet), output, BytesIO(template), keep_missing=True
+        )
+        active, archived = pypo.pofile(output.getvalue()).units
+        assert not active.isobsolete()
+        assert active.target == "Ouvrir"
+        assert archived.isobsolete()
+        assert archived.target == "Ouvert"
+
+    def test_keep_missing_distinguishes_kde_contexts(self) -> None:
+        template = b'msgid ""\n"_: verb\\n"\n"Open"\nmsgstr ""\n'
+        snippet = (
+            b'msgid ""\n"_: verb\\n"\n"Open"\nmsgstr "Ouvrir"\n\n'
+            b'msgid ""\n"_: adjective\\n"\n"Open"\nmsgstr "Ouvert"\n'
+        )
+        output = BytesIO()
+        assert pomerge.mergestore(
+            BytesIO(snippet), output, BytesIO(template), keep_missing=True
+        )
+        active, archived = pypo.pofile(output.getvalue()).units
+        assert not active.isobsolete()
+        assert active.target == "Ouvrir"
+        assert archived.isobsolete()
+        assert archived.target == "Ouvert"
+
+    def test_keep_missing_matches_kde_context_across_line_endings(self) -> None:
+        snippet = b'msgid ""\n"_: action\\n"\n"Open"\nmsgstr "Ouvrir"\n'
+        template = snippet.replace(b"Ouvrir", b"").replace(b"\n", b"\r\n")
+        for _ in range(2):
+            output = BytesIO()
+            assert pomerge.mergestore(
+                BytesIO(snippet), output, BytesIO(template), keep_missing=True
+            )
+            template = output.getvalue()
+            (active,) = pypo.pofile(template).units
+            assert not active.isobsolete()
+            assert active.target == "Ouvrir"
+
+    def test_keep_missing_preserves_explicit_empty_context(self) -> None:
+        snippet = b'msgctxt ""\nmsgid "Open"\nmsgstr "Ouvrir"\n'
+        template = b'msgid "Open"\nmsgstr "Ouvert"\n'
+        for _ in range(2):
+            output = BytesIO()
+            assert pomerge.mergestore(
+                BytesIO(snippet), output, BytesIO(template), keep_missing=True
+            )
+            template = output.getvalue()
+            active, archived = pypo.pofile(template).units
+            assert active.target == "Ouvert"
+            assert not active.isobsolete()
+            assert archived.isobsolete()
+            assert archived.target == "Ouvrir"
+            assert b'#~ msgctxt ""\n' in template
+
+    @pytest.mark.parametrize("comments", ["yes", "no"])
+    def test_keep_missing_fuzzy_in_crlf_template(self, comments: str) -> None:
+        template = BytesIO(b'msgid "Open"\r\nmsgstr "Ouvrir"\r\n')
+        snippet = BytesIO(
+            b'# Translator note\n#, fuzzy, c-format\nmsgid "Old %s"\nmsgstr "Ancien %s"\n'
+        )
+        output = BytesIO()
+        assert pomerge.mergestore(
+            snippet,
+            output,
+            template,
+            mergefuzzy="yes",
+            mergecomments=comments,
+            keep_missing=True,
+        )
+        data = output.getvalue()
+        _, archived = pypo.pofile(data).units
+        assert archived.isobsolete()
+        assert archived.isfuzzy()
+        assert archived.source == "Old %s"
+        assert archived.target == "Ancien %s"
+        assert archived.hastypecomment("c-format") == (comments == "yes")
+        assert (b"# Translator note\r\n" in data) == (comments == "yes")
+        assert b"\n" not in data.replace(b"\r\n", b"")
+
+    @pytest.mark.parametrize("comments", ["yes", "no"])
+    @pytest.mark.parametrize("newline", [b"\n", b"\r\n"])
+    def test_keep_missing_preserves_kde_plural_source(
+        self, comments: str, newline: bytes
+    ) -> None:
+        template = BytesIO(b'msgid "Open"\nmsgstr "Ouvrir"\n'.replace(b"\n", newline))
+        snippet = (
+            b'msgid "file"\nmsgid_plural ""\n"_: context\\n"\n"files"\n'
+            b'msgstr[0] "fichier"\nmsgstr[1] "fichiers"\n'
+        )
+        output = BytesIO()
+        assert pomerge.mergestore(
+            BytesIO(snippet),
+            output,
+            template,
+            mergecomments=comments,
+            keep_missing=True,
+        )
+        data = output.getvalue()
+        expected = b'#~ msgid_plural ""\n#~ "_: context\\n"\n#~ "files"\n'
+        assert expected.replace(b"\n", newline) in data
+        original = pypo.pofile(snippet).units[0]
+        _, archived = pypo.pofile(data).units
+        assert archived.isobsolete()
+        assert archived.source == original.source
+        assert archived.msgid_pluralcomments == original.msgid_pluralcomments
+        assert archived.target.strings == ["fichier", "fichiers"]
+
+    def test_keep_missing_when_only_obsolete_messages_remain(self) -> None:
+        snippet = """msgid "Old"
+msgstr "Ancien"
+
+msgid "Untranslated"
+msgstr ""
+
+#, fuzzy
+msgid "Fuzzy"
+msgstr "Flou"
+"""
+        template = 'msgid ""\nmsgstr "Language: fr\\n"\n'
+        output = self.mergestore(template, snippet, mergefuzzy="no", keep_missing=True)
+        assert b'#~ msgid "Old"' in bytes(output)
+        assert b'#~ msgstr "Ancien"' in bytes(output)
+        assert b"Untranslated" not in bytes(output)
+        assert b"Fuzzy" not in bytes(output)
+
+    @pytest.mark.parametrize("first", ["fichier", ""])
+    def test_keep_missing_preserves_plural_forms(self, first: str) -> None:
+        snippet = BytesIO(
+            'msgid "file"\nmsgid_plural "files"\n'
+            f'msgstr[0] "{first}"\nmsgstr[1] "fichiers"\n'.encode()
+        )
+        template = BytesIO(b'msgid "Open"\nmsgstr "Ouvrir"\n')
+        output = BytesIO()
+        assert pomerge.mergestore(snippet, output, template, keep_missing=True)
+        archived = pypo.pofile(output.getvalue()).units[-1]
+        assert archived.isobsolete()
+        assert archived.target.strings == [first, "fichiers"]
 
     def test_reflowed_source_comments(self) -> None:
         """

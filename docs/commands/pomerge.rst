@@ -59,6 +59,8 @@ Options:
                          translations (yes/no). Default is yes.
 --mergecomments=MERGECOMMENTS  whether to merge comments as well as
                                translations (yes/no). Default is yes.
+--keep-missing       keep translations missing from the PO template as
+                     obsolete messages (off by default)
 
 
 .. _pomerge#examples:
@@ -81,6 +83,18 @@ tool. ::
 Merge the corrections from *af-check* with templates in *af* and output to
 *af-new*.  If an entry is blank in *af-check* then make it blank in the output
 in *af-new*.
+
+If a PO snippet predates the current template, you can keep translations for
+messages that have since been removed. ::
+
+  pomerge --keep-missing -t current.po -i corrections.po -o merged.po
+
+With this option, pomerge matches PO messages by source and context. It appends
+unmatched translations as obsolete entries (``#~``) for later reuse. Empty
+translations are skipped, as are fuzzy translations when you pass
+``--mergefuzzy=no``. The option requires PO input and a PO or POT template.
+It uses the Python PO parser even when ``USECPO`` is set, so a translation
+of a later plural form survives even if the first form is empty.
 
 .. _pomerge#issues:
 

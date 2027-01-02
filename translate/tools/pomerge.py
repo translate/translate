@@ -29,30 +29,86 @@ for examples and usage instructions.
 import logging
 
 from translate.convert import convert
-from translate.storage import factory
+from translate.misc.quote import rstripeol
+from translate.storage import factory, pypo
 from translate.storage.poheader import poheader
 
 logger = logging.getLogger(__name__)
 
 
-def mergestores(store1, store2, mergeblanks, mergefuzzy, mergecomments):
+def _po_merge_key(unit: pypo.pounit) -> tuple[str | None, str | None, str]:
+    """Distinguish absent contexts from explicitly empty ones."""
+    context = unit.getpreviouscontext() if unit.msgctxt else None
+    kde_context = unit.msgidcomment if unit.msgidcomments else None
+    # Gettext identifies a plural entry by its singular msgid.
+    return context, kde_context, str(unit.source)
+
+
+def mergestores(
+    store1, store2, mergeblanks, mergefuzzy, mergecomments, keep_missing=False
+):
     """Take any new translations in store2 and write them into store1."""
+    if keep_missing and not (
+        isinstance(store1, pypo.pofile) and isinstance(store2, pypo.pofile)
+    ):
+        raise ValueError("--keep-missing requires Python PO stores")
+    po_units = {}
+    if keep_missing:
+        for unit in store1.units:
+            if unit.isheader() or unit.isblank():
+                continue
+            key = _po_merge_key(unit)
+            # A message can return to the template alongside its archived copy.
+            if key not in po_units or not unit.isobsolete():
+                po_units[key] = unit
+    obsolete = {}
     for unit2 in store2.units:
         if unit2.isheader():
             if isinstance(store1, poheader):
                 store1.mergeheaders(store2)
             continue
-        unit1 = store1.findid(unit2.getid())
-        if unit1 is None:
+        unit1 = (
+            po_units.get(_po_merge_key(unit2))
+            if keep_missing
+            else store1.findid(unit2.getid())
+        )
+        # Falling back to the source could overwrite a different PO context.
+        if unit1 is None and not keep_missing:
             unit1 = store1.findunit(unit2.source)
-        if unit1 is None:
+        if unit1 is None and keep_missing:
+            targets = unit2.target.strings if unit2.hasplural() else [unit2.target]
+            if not any(text.strip() for text in targets) or (
+                not mergefuzzy and unit2.isfuzzy()
+            ):
+                continue
+            key = _po_merge_key(unit2)
+            if key not in obsolete or not unit2.isobsolete():
+                obsolete[key] = unit2
+        elif unit1 is None:
             logger.error("The template does not contain the following unit:\n%s", unit2)
         else:
             if not mergeblanks and len(unit2.target.strip()) == 0:
                 continue
             if not mergefuzzy and unit2.isfuzzy():
                 continue
+            if keep_missing and mergecomments and unit2.msgidcomments:
+                # Equal KDE contexts can wrap differently after a round trip.
+                # Align the fragments so merge() won't append them as new comments.
+                unit1.msgidcomments = unit2.msgidcomments.copy()
             unit1.merge(unit2, overwrite=True, comments=mergecomments)
+    # Appending invalidates the template's index, so finish lookups first.
+    for unit2 in obsolete.values():
+        missing = store1.UnitClass(unit2.source)
+        # KDE metadata embedded in the source must survive either comment policy.
+        missing.msgctxt = unit2.msgctxt.copy()
+        missing.msgidcomments = unit2.msgidcomments.copy()
+        missing.msgid_pluralcomments = unit2.msgid_pluralcomments.copy()
+        missing.merge(unit2, overwrite=True, comments=mergecomments)
+        missing.makeobsolete()
+        # Detached units use LF, including for comments kept on obsolete entries.
+        for comments in (missing.othercomments, missing.typecomments):
+            comments[:] = [rstripeol(line) + store1.newline for line in comments]
+        store1.addunit(missing)
     return store1
 
 
@@ -78,6 +134,7 @@ def mergestore(
     mergeblanks="no",
     mergefuzzy="no",
     mergecomments="yes",
+    keep_missing=False,
 ) -> int:
     try:
         mergecomments = str2bool(mergecomments)
@@ -91,16 +148,20 @@ def mergestore(
         mergefuzzy = str2bool(mergefuzzy)
     except ValueError as error:
         raise ValueError(f"invalid mergefuzzy value: {mergefuzzy!r}") from error
-    inputstore = factory.getobject(inputfile)
+    # libgettextpo omits obsolete plurals when the first translation is empty.
+    classes = {"po": pypo.pofile, "pot": pypo.pofile} if keep_missing else None
+    inputstore = factory.getobject(inputfile, classes=classes)
     if templatefile is None:
         # just merge nothing
         templatestore = type(inputstore)()
     else:
-        templatestore = factory.getobject(templatefile)
+        templatestore = factory.getobject(templatefile, classes=classes)
     outputstore = mergestores(
-        templatestore, inputstore, mergeblanks, mergefuzzy, mergecomments
+        templatestore, inputstore, mergeblanks, mergefuzzy, mergecomments, keep_missing
     )
-    if outputstore.isempty():
+    if outputstore.isempty() and not (
+        keep_missing and any(unit.isobsolete() for unit in outputstore.units)
+    ):
         return 0
     outputstore.serialize(outputfile)
     return 1
@@ -156,6 +217,13 @@ def main() -> None:
     parser.passthrough.append("mergefuzzy")
     parser.add_option(mergecommentsoption)
     parser.passthrough.append("mergecomments")
+    parser.add_option(
+        "--keep-missing",
+        action="store_true",
+        default=False,
+        help="keep translations missing from the PO template as obsolete messages",
+    )
+    parser.passthrough.append("keep_missing")
     parser.run()
 
 
