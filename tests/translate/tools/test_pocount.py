@@ -2,7 +2,7 @@ import subprocess
 import sys
 from io import BytesIO
 
-from pytest import CaptureFixture, mark, param
+from pytest import CaptureFixture, LogCaptureFixture, mark, param
 
 from translate.storage import po
 from translate.tools import pocount
@@ -234,6 +234,40 @@ def test_error_cases(opts, expected) -> None:
     )
 
     assert expected in result.stderr
+
+
+@mark.parametrize("style", ["csv", "full", "short-strings", "short-words"])
+@mark.parametrize("incomplete", [True, False], ids=lambda v: f"incomplete={v}")
+@mark.parametrize(
+    ("filename", "content"),
+    [
+        param("README.md", "# Readme\n", id="unknown-format"),
+        param("broken.po", 'msgid "a"\nmsgid "b"\n', id="syntax-error"),
+    ],
+)
+def test_directory_with_unparsable_file(
+    style,
+    incomplete,
+    filename,
+    content,
+    tmp_path,
+    capsys: CaptureFixture[str],
+    caplog: LogCaptureFixture,
+) -> None:
+    """Test that a file which cannot be parsed is reported and not counted."""
+    opts = [f"--{style}", "--no-color", str(tmp_path)]
+    if incomplete:
+        opts.append("--incomplete")
+    (tmp_path / "good.po").write_text('msgid "test"\nmsgstr ""\n', encoding="utf-8")
+    pocount.main(opts)
+    expected = capsys.readouterr().out
+    assert "good.po" in expected
+
+    (tmp_path / filename).write_text(content, encoding="utf-8")
+    pocount.main(opts)
+
+    assert capsys.readouterr().out == expected
+    assert filename in caplog.text
 
 
 def test_csv_line_terminator(capsys: CaptureFixture[str]) -> None:

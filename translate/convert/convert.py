@@ -532,7 +532,7 @@ class ArchiveConvertOptionParser(ConvertOptionParser):
         """Gets the absolute path to an input file."""
         if self.isarchive(options.input, "input"):
             return inputpath
-        return os.path.join(options.input, inputpath)
+        return super().getfullinputpath(options, inputpath)
 
     def opentemplatefile(self, options, fulltemplatepath):
         """Opens the template file (if required)."""

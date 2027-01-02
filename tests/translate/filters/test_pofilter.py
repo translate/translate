@@ -3,6 +3,8 @@ from __future__ import annotations
 from io import BytesIO
 from typing import TYPE_CHECKING
 
+import pytest
+
 from translate.filters import checks, pofilter
 from translate.storage import factory, xliff
 
@@ -216,6 +218,32 @@ class TestPOFilter(BaseTestFilter):
     def setup_method(self, method) -> None:
         self.translationstore = self.parse_text(self.filetext)
         self.unit = first_translatable(self.translationstore)
+
+    @pytest.mark.parametrize(
+        ("options", "expected"),
+        [
+            ([], ["Active", "Fuzzy", "Retired"]),
+            (["--noobsolete"], ["Active", "Fuzzy"]),
+            (["--nofuzzy"], ["Active", "Retired"]),
+            (["--noobsolete", "--nofuzzy"], ["Active"]),
+        ],
+    )
+    def test_obsolete_units(self, options: list[str], expected: list[str]) -> None:
+        """Obsolete messages are checked by default, independently of fuzzy ones."""
+        store = self.parse_text(
+            """msgid "Active"
+msgstr "active"
+
+#, fuzzy
+msgid "Fuzzy"
+msgstr "fuzzy"
+
+#~ msgid "Retired"
+#~ msgstr "retired"
+"""
+        )
+        result = self.filter(store, cmdlineoptions=["--test=startcaps", *options])
+        assert [unit.source for unit in result.units if not unit.isheader()] == expected
 
     def test_msgid_comments(self) -> None:
         """Tests that msgid comments don't feature anywhere."""

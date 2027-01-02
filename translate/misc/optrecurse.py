@@ -770,6 +770,18 @@ class RecursiveOptionParser(optparse.OptionParser):
             self.warning(f"missing template file {fulltemplatepath}")
         return None
 
+    @staticmethod
+    def _same_file(first: str | None, second: str | None) -> bool:
+        """Return whether two paths refer to the same file."""
+        if not first or not second:
+            return False
+        try:
+            return os.path.samefile(first, second)
+        except OSError:
+            return os.path.normcase(os.path.realpath(first)) == os.path.normcase(
+                os.path.realpath(second)
+            )
+
     def processfile(
         self, fileprocessor, options, fullinputpath, fulloutputpath, fulltemplatepath
     ) -> bool:
@@ -792,7 +804,9 @@ class RecursiveOptionParser(optparse.OptionParser):
         fulltemplatepath,
         inputfile,
     ) -> bool:
-        overwrites_input = fulloutputpath in {fullinputpath, fulltemplatepath}
+        overwrites_input = self._same_file(
+            fulloutputpath, fullinputpath
+        ) or self._same_file(fulloutputpath, fulltemplatepath)
         tempoutput = fulloutputpath and (self.buffer_output or overwrites_input)
         if tempoutput:
             outputfile = self.opentempoutputfile(options, fulloutputpath)
@@ -805,10 +819,10 @@ class RecursiveOptionParser(optparse.OptionParser):
                 inputfile, outputfile, templatefile, **passthroughoptions
             )
         finally:
-            if templatefile is not None:
-                templatefile.close()
             if fullinputpath is not None and inputfile is not None:
                 inputfile.close()
+            if templatefile is not None:
+                templatefile.close()
         if result:
             if tempoutput:
                 if overwrites_input:

@@ -957,6 +957,63 @@ key=value
             propunit.target = value
             assert bytes(propfile).decode() == expected
 
+    @mark.parametrize("personality", ["java", "mozilla", "gaia"])
+    def test_leading_nbsp_in_value_is_kept(self, personality) -> None:
+        r"""
+        Only space, tab and form feed are skipped before a value.
+
+        A leading no-break space belongs to the value, so it has to survive a
+        write and parse round trip.
+        """
+        for value in ("\u00a0", "\u00a0abc", "\u2003abc"):
+            propfile = properties.propfile(personality=personality)
+            unit = propfile.addsourceunit(value)
+            unit.name = "key"
+            reparsed = properties.propfile(personality=personality)
+            reparsed.parse(bytes(propfile))
+            assert reparsed.units[0].source == value
+
+        # Plain whitespace in front of the value is still removed
+        encoding = "iso-8859-1" if personality == "java" else "utf-8"
+        propfile = self.propparse(
+            "key = \t \u00a0abc".encode(encoding), personality=personality
+        )
+        assert propfile.units[0].source == "\u00a0abc"
+
+    def test_leading_nbsp_on_continuation_line_is_kept(self) -> None:
+        propfile = self.propparse("key=first\\\n \t\u00a0second", personality="mozilla")
+        assert propfile.units[0].source == "first\u00a0second"
+
+    def test_leading_nbsp_on_first_line_is_kept(self) -> None:
+        """
+        The first line of a continuation keeps a leading no-break space too.
+
+        Only space, tab and form feed are skipped there, so a no-break space at
+        the start of the first line belongs to the value as well.
+        """
+        propfile = self.propparse(
+            "key=\u00a0first\\\n \t\u00a0second", personality="mozilla"
+        )
+        assert propfile.units[0].source == "\u00a0first\u00a0second"
+
+    @mark.parametrize(
+        ("personality", "encoding"),
+        [("strings", "utf-16"), ("strings-utf8", "utf-8")],
+    )
+    def test_vertical_tab_on_continuation_line_is_stripped_for_strings(
+        self, personality, encoding
+    ) -> None:
+        """
+        The .strings dialects strip every whitespace character in front of a value.
+
+        Only the Java dialects skip just space, tab and form feed, so a vertical
+        tab opening a continuation line has to go here and stay there.
+        """
+        propfile = self.propparse(
+            '"key" = "value"\n\x0b;'.encode(encoding), personality=personality
+        )
+        assert propfile.units[0].source == "value"
+
     def test_key_value_delimiters_simple(self) -> None:
         """
         Test that we can handle colon, equals and space delimiter
@@ -1581,6 +1638,15 @@ key=value
         propsource = "key = ąćęłńóśźż".encode("cp1250")
         with raises(IOError):
             self.propparse(propsource, personality="strings")
+
+    @mark.parametrize("encoding", ["utf-8", "utf-8-sig"])
+    def test_detect_utf8(self, encoding) -> None:
+        """Test that a short UTF-8 file is not read in another encoding."""
+        propsource = "k0=Μάιος\nk1=Φεβ\nk2=Σ\n".encode(encoding)
+        propfile = properties.javafile.parsestring(propsource)
+        assert propfile.encoding == encoding
+        assert [unit.source for unit in propfile.units] == ["Μάιος", "Φεβ", "Σ"]
+        assert bytes(propfile) == propsource
 
     def test_utf8_byte_order_mark(self) -> None:
         """Test that BOM handling works fine with newlines."""

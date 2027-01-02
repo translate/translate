@@ -65,7 +65,8 @@ To count how much work is to be done in you project::
   pocount project/
 
 This will count all translatable files found in the directory *project*/ and
-output the results in :opt:`--full` format.
+output the results in :opt:`--full` format.  Files that cannot be parsed are
+skipped with a warning or error message.
 
 You might want to be more specific and only count certain files::
 
