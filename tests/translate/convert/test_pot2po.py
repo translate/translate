@@ -51,6 +51,14 @@ class TestPOT2PO:
 
         assert f'msgid "{long_text}"' in output
 
+    def test_max_line_length_counts_context_keyword(self) -> None:
+        context = "1234 " * 6 + "123"
+        output = self.convertpot_raw(
+            f'msgctxt "{context}"\nmsgid "test"\nmsgstr ""\n', maxlength=40
+        )
+
+        assert f'msgctxt ""\n"{context}"\n' in output
+
     @staticmethod
     def singleunit(pofile):
         """Checks that the pofile contains a single non-header unit, and returns it."""

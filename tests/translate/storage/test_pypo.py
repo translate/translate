@@ -300,6 +300,51 @@ class TestPYPOUnit(test_po.TestPOUnit):
         expected = f'msgid ""\n"{str_wrap}"\nmsgstr ""\n'
         assert str(unit) == expected
 
+    def test_wrap_firstlines_keyword(self) -> None:
+        """
+        Tests that the first line is wrapped depending on the keyword length, the
+        same as msgcat does.
+        """
+        text = "1234 " * 12 + "123456789012"
+        # longest text which fits on the first line
+        for keyword, length in (
+            ("msgctxt", 69),
+            ("msgid_plural", 64),
+            ("msgstr[0]", 67),
+        ):
+            for wrapped in (False, True):
+                value = text[: length + wrapped]
+                unit = self.UnitClass(["singular", value])
+                unit.setcontext(value)
+                unit.target = [value, ""]
+                expected = (
+                    f'{keyword} ""\n"{value}"\n'
+                    if wrapped
+                    else f'{keyword} "{value}"\n'
+                )
+                assert expected in str(unit)
+
+        unit = self.UnitClass("test")
+        unit.target = text[:70]
+        assert str(unit) == f'msgid "test"\nmsgstr "{text[:70]}"\n'
+        unit.target = text[:71]
+        assert str(unit) == f'msgid "test"\nmsgstr ""\n"{text[:71]}"\n'
+
+    def test_wrap_firstlines_cjk(self) -> None:
+        """Tests that wide characters count as two columns on the first line."""
+        unit = self.UnitClass("test")
+        unit.target = (
+            "선택한 파일을 정말로 삭제하시겠습니까? 되돌릴 수 없는 작업입니다. 계속?"
+        )
+        assert str(unit) == f'msgid "test"\nmsgstr ""\n"{unit.target}"\n'
+
+    def test_wrap_firstlines_unbreakable(self) -> None:
+        """Tests that a text without any break stays on the first line."""
+        text = "1234567890" * 8
+        unit = self.UnitClass("test")
+        unit.target = text
+        assert str(unit) == f'msgid "test"\nmsgstr "{text}"\n'
+
     def test_wrap_on_newlines(self) -> None:
         r"""Test that we wrap newlines on a real \n."""
         string = "123456789\n" * 3

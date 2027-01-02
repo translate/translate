@@ -165,8 +165,15 @@ class PoWrapper:
         return gettext_wrap(text, self.width)
 
 
-def quoteforpo(text: str | None, wrapper_obj: PoWrapper | None = None) -> list[str]:
-    """Quotes the given text for a PO file, returning quoted and escaped lines."""
+def quoteforpo(
+    text: str | None, wrapper_obj: PoWrapper | None = None, keyword: str = "msgid"
+) -> list[str]:
+    """
+    Quotes the given text for a PO file, returning quoted and escaped lines.
+
+    The first line is shared with the keyword, for example ``msgstr[0]``, so the
+    result depends on its length.
+    """
     if text is None:
         return []
     if wrapper_obj is None:
@@ -178,7 +185,10 @@ def quoteforpo(text: str | None, wrapper_obj: PoWrapper | None = None) -> list[s
     lines = wrapper_obj.wrap(text)
 
     polines = []
-    if len(lines) >= 2 or (lines and len(lines[0]) > wrapper_obj.width - 6):
+    # Like gettext, leave the first line empty when the text would have to be
+    # broken after the keyword and a space.
+    first_width = max(wrapper_obj.width - len(keyword) - 1, 1)
+    if len(lines) >= 2 or len(gettext_wrap(text, first_width)) >= 2:
         polines.append('""')
     polines.extend(f'"{line}"' for line in lines)
     return polines
@@ -305,8 +315,8 @@ class pounit(pocommon.pounit):
         self._source_cache = None
         self._source_cache_key = None
 
-    def quote(self, text: str) -> list[str]:
-        return quoteforpo(text, self.wrapper)
+    def quote(self, text: str, keyword: str = "msgid") -> list[str]:
+        return quoteforpo(text, self.wrapper, keyword)
 
     def _set_source_vars(
         self, source: str | list[str] | multistring
@@ -314,7 +324,7 @@ class pounit(pocommon.pounit):
         if isinstance(source, multistring):
             source = source.strings
         if isinstance(source, list):
-            return self.quote(source[0]), self.quote(source[1]) if len(
+            return self.quote(source[0]), self.quote(source[1], "msgid_plural") if len(
                 source
             ) > 1 else []
         return self.quote(source), []
@@ -380,7 +390,7 @@ class pounit(pocommon.pounit):
 
     @prev_context.setter
     def prev_context(self, context) -> None:
-        self.prev_msgctxt = self.quote(context) if context else []
+        self.prev_msgctxt = self.quote(context, "msgctxt") if context else []
 
     @property
     def target(self):
@@ -415,13 +425,16 @@ class pounit(pocommon.pounit):
                     f"po msgid element has no plural but msgstr has {len(target)} elements ({target})"
                 )
         if isinstance(target, list):
-            self.msgstr = {i: self.quote(target[i]) for i in range(len(target))}
+            self.msgstr = {
+                i: self.quote(target[i], f"msgstr[{i}]") for i in range(len(target))
+            }
         elif isinstance(target, dict):
             self.msgstr = {
-                i: self.quote(targetstring) for i, targetstring in target.items()
+                i: self.quote(targetstring, f"msgstr[{i}]")
+                for i, targetstring in target.items()
             }
         else:
-            self.msgstr = self.quote(target)
+            self.msgstr = self.quote(target, "msgstr")
 
     def getalttrans(self, origin=None):
         """
@@ -900,7 +913,7 @@ class pounit(pocommon.pounit):
 
     def setcontext(self, context) -> None:
         self._invalidate_store_indexes()
-        self.msgctxt = self.quote(context)
+        self.msgctxt = self.quote(context, "msgctxt")
 
     def getid(self):
         """Returns a unique identifier for this unit."""
