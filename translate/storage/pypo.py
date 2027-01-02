@@ -801,9 +801,9 @@ class pounit(pocommon.pounit):
             add_prev_msgid_lines(lines, prefix, "msgid_plural", self.prev_msgid_plural)
 
         msgstr = self.msgstr
-        if self.hasplural() and not isinstance(msgstr, dict):
+        if self.hasplural() and not (msgstr and isinstance(msgstr, dict)):
             # Plural entries are only valid with an indexed msgstr
-            msgstr = {0: msgstr}
+            msgstr = {0: msgstr or []}
 
         lines = []
         lines.extend(self.othercomments)
