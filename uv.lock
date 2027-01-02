@@ -54,11 +54,11 @@ wheels = [
 
 [[package]]
 name = "astroid"
-version = "4.4.2"
+version = "4.4.3"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/29/c5/305d7512148b4d40b012a34edd6d448e27532bc2070d206ef0d1b503b574/astroid-4.4.2.tar.gz", hash = "sha256:9766f4ee4294b678dc73455546fc9a6ee403d711629a7a324dd77d61fef12dbe", size = 496551, upload-time = "2026-12-19T22:43:22.235Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/6a/73/ebfbb653e401078713636c1f0a6a7b10992f7de8f4590fa530a1b5ec6a7e/astroid-4.4.3.tar.gz", hash = "sha256:468b3da77fa943c0bf9c0c5f7cf8efd64915562b59e5a255bb4999020739cbbf", size = 501186, upload-time = "2027-01-01T22:46:54.257Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b8/e9/dd33cce369874d5252f47eb9d6dbc53e08641ebc8b770cb0e708188d917b/astroid-4.4.2-py3-none-any.whl", hash = "sha256:ff895afa519262752645258412e93385c752a0d64409ebdb597ccd57a271fc25", size = 304845, upload-time = "2026-12-19T22:43:20.787Z" },
+    { url = "https://files.pythonhosted.org/packages/41/37/4a721ecc9b9557b721c3928b8c3b691f511c6472a3773f98afe639fe5231/astroid-4.4.3-py3-none-any.whl", hash = "sha256:c373ea37afae5a2cb9cffab53bcfa1f57b9651eef951186281342883e48e5595", size = 306982, upload-time = "2027-01-01T22:46:52.917Z" },
 ]
 
 [[package]]
@@ -1950,7 +1950,7 @@ wheels = [
 
 [[package]]
 name = "pylint"
-version = "4.2.1"
+version = "4.2.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "astroid" },
@@ -1961,9 +1961,9 @@ dependencies = [
     { name = "platformdirs" },
     { name = "tomlkit" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a4/9c/9514cdeb4390fc6b7a681117a6bf31b8ea45b6fe5a44c99d5c46e72dc9ee/pylint-4.2.1.tar.gz", hash = "sha256:a3ef6a6e0d8028dcc89ca7226e4e52dafd3d1c9fd713142be9e8aeaa1e54bd0f", size = 1842875, upload-time = "2026-12-20T22:26:56.467Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a8/8e/83f2725ce5a6194c5a95b77381b5bf8641f7f377f99b60abae817ffaee17/pylint-4.2.2.tar.gz", hash = "sha256:0616064c04d509413f240fa2e870da4a045d15d6ec1972fe4e238cc7257e5099", size = 1851854, upload-time = "2027-01-02T18:25:06.088Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/11/47/bd7d28ddca4a1ffcf1f78eac161678f50f69bae2a84d77aa1ae30d1e99ef/pylint-4.2.1-py3-none-any.whl", hash = "sha256:fe86f1ba4647f6b43bd541f19029c2d3cf0ee96104eff96949dc46626c5da983", size = 604989, upload-time = "2026-12-20T22:26:54.551Z" },
+    { url = "https://files.pythonhosted.org/packages/78/9f/9bbd63907ea8b28dfc74b51fbdad12ce82aaffbb270c483c495a10b277b4/pylint-4.2.2-py3-none-any.whl", hash = "sha256:42ae96a768310913d8af0b4cd1bcd4d32084dad98238330edbe756634b22503c", size = 606890, upload-time = "2027-01-02T18:25:04.488Z" },
 ]
 
 [[package]]
@@ -2631,7 +2631,7 @@ dev = [
     { name = "furo", marker = "python_full_version >= '3.14'", specifier = "==2025.12.19" },
     { name = "matplotlib", marker = "python_full_version >= '3.14'", specifier = "==3.11.2" },
     { name = "prek", specifier = "==0.6.2" },
-    { name = "pylint", specifier = "==4.2.1" },
+    { name = "pylint", specifier = "==4.2.2" },
     { name = "pytest", specifier = "==9.2.0" },
     { name = "pytest-cov", specifier = "==7.1.0" },
     { name = "pytest-xdist", specifier = "==3.9.0" },
@@ -2653,7 +2653,7 @@ docs = [
 ]
 lint = [
     { name = "prek", specifier = "==0.6.2" },
-    { name = "pylint", specifier = "==4.2.1" },
+    { name = "pylint", specifier = "==4.2.2" },
 ]
 package-lint = [
     { name = "check-manifest", specifier = "==0.51" },
@@ -2663,7 +2663,7 @@ package-lint = [
     { name = "twine", specifier = "==7.0.0" },
 ]
 pre-commit = [{ name = "prek", specifier = "==0.6.2" }]
-pylint = [{ name = "pylint", specifier = "==4.2.1" }]
+pylint = [{ name = "pylint", specifier = "==4.2.2" }]
 test = [
     { name = "pytest", specifier = "==9.2.0" },
     { name = "pytest-cov", specifier = "==7.1.0" },
