@@ -136,5 +136,6 @@ class icalfile(base.TranslationStore):
                         "LOCATION",
                     }:
                         newunit = self.addsourceunit(property.value)
-                        newunit.addnote(f"Start date: {component.dtstart.value}")
+                        if hasattr(component, "dtstart"):
+                            newunit.addnote(f"Start date: {component.dtstart.value}")
                         newunit.addlocation(f"[{component.uid.value}]{property.name}")
