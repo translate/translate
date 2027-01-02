@@ -73,3 +73,18 @@ Use ``unit.plural_forms`` to edit categories by name. A JSON object with one
 category remains an object, including when it has no description. A scalar
 translation without notes remains a scalar. Adding notes serializes it as an
 object with the fields ``description`` and ``other``.
+
+Boolean targets
+---------------
+
+When a unit originates from a JSON boolean, serialization handles targets as
+follows:
+
+* ``None`` serializes as ``null`` and boolean values are preserved.
+* String targets are trimmed with ``str.strip()`` and matched
+  case-insensitively: ``"true"`` serializes as ``true`` and ``"false"``
+  serializes as ``false``.
+* Any other string (such as ``""`` or ``"maybe"``) is serialized verbatim as
+  a JSON string rather than coerced to a boolean.
+* Other non-string values (such as ``0`` or ``1``) are converted with
+  ``bool()``.
