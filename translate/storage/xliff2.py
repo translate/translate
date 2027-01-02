@@ -371,6 +371,31 @@ class Xliff2File(XliffFile[Xliff2Unit]):
                     element.tag = self.namespaced(etree.QName(element).localname)
             self.body.append(unit_element)  # ty:ignore[missing-union-attribute]
 
+    def removeunit(self, unit: Xliff2Unit) -> None:
+        """Remove a segment, and its enclosing unit if no segments remain."""
+        # Units compare by text, so list.remove() could drop another equal unit.
+        index = next((i for i, item in enumerate(self.units) if item is unit), None)
+        if index is None:
+            raise ValueError("unit is not in list")
+        del self.units[index]
+        self.remove_unit_from_index(unit)
+        self._indexes_ready = False
+        unit._store = None
+        unit_element = unit.xmlelement.getparent()
+        if unit_element is not None:
+            has_other_segments = any(
+                segment is not unit.xmlelement
+                for segment in unit_element.iterchildren(etree.QName(unit.xmlelement))
+            )
+            if (
+                etree.QName(unit_element).localname == "unit"
+                and not has_other_segments
+                and (parent := unit_element.getparent()) is not None
+            ):
+                parent.remove(unit_element)
+            else:
+                unit_element.remove(unit.xmlelement)
+
     def getsourcelanguage(self) -> str:
         """Get the source language for this file."""
         return self.document.getroot().get("srcLang", "en")
