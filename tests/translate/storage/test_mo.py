@@ -743,3 +743,25 @@ class TestMOFile(test_base.TestTranslationStore):
         store.parse(utf8_no_header)
         assert store.encoding == "utf-8"
         assert store.units[0].target == "été"
+
+    def test_parse_preserves_constructor_encoding(self) -> None:
+        latin1_no_header = self._build_mo([(b"summer", b"\xe9t\xe9")])
+        utf8_with_header = self._build_mo(
+            [
+                (b"", b"Content-Type: text/plain; charset=UTF-8\n"),
+                (b"summer", "été".encode()),
+            ]
+        )
+        store = self.StoreClass(latin1_no_header, encoding="ISO-8859-1")
+        assert store.encoding == "ISO-8859-1"
+        assert store.units[0].target == "été"
+
+        store.units = []
+        store.parse(utf8_with_header)
+        assert store.encoding == "UTF-8"
+        assert store.units[1].target == "été"
+
+        store.units = []
+        store.parse(latin1_no_header)
+        assert store.encoding == "ISO-8859-1"
+        assert store.units[0].target == "été"

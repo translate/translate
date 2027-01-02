@@ -133,6 +133,7 @@ class mofile(poheader.poheader, base.TranslationStore):
 
     def __init__(self, inputfile=None, **kwargs) -> None:
         super().__init__(**kwargs)
+        self._initial_encoding = self._encoding
         self.filename = ""
         if inputfile is not None:
             self.parse(inputfile)
@@ -324,8 +325,8 @@ class mofile(poheader.poheader, base.TranslationStore):
             raise base.ParseError(
                 f"Unable to process version {version_maj}.{version_min} MO files"
             )
-        # Reset encoding so reusing a store does not keep a previous file's charset.
-        self._encoding = None
+        # Reset encoding to the constructor default so reusing a store does not keep a previous file's charset.
+        self._encoding = self._initial_encoding
         descriptor = struct.Struct(f"{endian}ii")
         self._check_descriptors(content, descriptor, lenkeys, startkey, startvalue)
         for i in range(lenkeys):
