@@ -102,18 +102,31 @@ def _guillemet_checks(
     # A guillemet pair that was already present in the source can be
     # rendered with curly quotes instead: a curly opening quote stands
     # in for « and a curly closing quote for ». Recount with such marks
-    # credited as guillemets, up to the number of pre-existing pairs, so
-    # that pairs created by the conversion above are unaffected. The
-    # credit only adds passes: verdicts that already passed are kept.
+    # credited as guillemets. All the marks credited in the target draw
+    # on one budget: the evidence that the source itself renders
+    # guillemet pairs with curly quotes — one share per pre-existing
+    # pair, plus the curly marks the source itself uses inside one
+    # (a ” closing it, an inner “...” or ‘...’ pair). A pair created
+    # by the conversion above has no such evidence, so a curly
+    # rendering of one is not credited once the budget is spent on
+    # the pre-existing pairs. The credit only adds passes: verdicts
+    # that already passed are kept.
     preexisting = source.count("«")
     if not preexisting or _has_inverted_quotes(target):
         return result
     credited_expected = expected
-    credited_target = target
     for curly, guillemet in (("“", "«"), ("”", "»")):
         credited_expected = credited_expected.replace(curly, guillemet, preexisting)
-        credited_target = credited_target.replace(curly, guillemet, preexisting)
-    credited_target = _credit_lone_single_openers(credited_target, preexisting)
+    budget = preexisting + _inside_curly_evidence(source)
+    credited_target = target
+    for curly, guillemet in (("“", "«"), ("”", "»")):
+        if not budget:
+            break
+        folded = min(credited_target.count(curly), budget)
+        if folded:
+            credited_target = credited_target.replace(curly, guillemet, folded)
+            budget -= folded
+    credited_target = _credit_lone_single_openers(credited_target, budget)
     if (credited_expected, credited_target) == (expected, target):
         return result
     credited = verdicts(credited_expected, credited_target)
@@ -131,6 +144,33 @@ def _has_inverted_quotes(text: str) -> bool:
             if balance < 0:
                 return True
     return False
+
+
+def _inside_curly_evidence(text: str) -> int:
+    """
+    Count curly quotes the source uses inside guillemet pairs.
+
+    A ” closing a pre-existing pair, or an inner “...” or ‘...’ pair,
+    is evidence that such content may be rendered with curly quotes;
+    marks outside any guillemet pair, and lone single quotes without
+    a counterpart, are not.
+    """
+    depth = 0
+    doubles = 0
+    opens = closes = 0
+    for char in text:
+        if char == "«":
+            depth += 1
+        elif char == "»":
+            depth = max(0, depth - 1)
+        elif depth >= 1:
+            if char in "“”":
+                doubles += 1
+            elif char == "‘":
+                opens += 1
+            elif char == "’":
+                closes += 1
+    return doubles + 2 * min(opens, closes)
 
 
 def _credit_lone_single_openers(text: str, budget: int) -> str:

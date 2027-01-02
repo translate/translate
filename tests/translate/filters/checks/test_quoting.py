@@ -272,6 +272,37 @@ def test_preexisting_guillemet_pair_single_curly() -> None:
 
 
 @mark.parametrize("language", ["fa", "fr", "vi"])
+def test_preexisting_guillemet_pair_credit_scope(language: str) -> None:
+    """Test that the curly credit does not extend to converted pairs."""
+    checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage=language))
+    # The pre-existing pair is rendered with guillemets and the curly
+    # pair renders the pair created by the conversion: not credited.
+    assert fails(
+        checker.singlequoting,
+        "Use «existing» and 'one'",
+        "Use «existing» and “one”",
+        "Expected guillemets (« »)",
+    )
+    # The “ rendering of the pre-existing pair spends the shared
+    # budget, so the ‘ rendering of the converted pair is not credited.
+    assert fails(
+        checker.singlequoting,
+        "'one' and «note",
+        "“note» and ‘one",
+        "Expected guillemets (« »)",
+    )
+    assert passes(checker.doublequoting, "'one' and «note", "“note» and ‘one")
+    # Lone single quotes inside a pre-existing pair are no evidence:
+    # they do not fund curly renderings of converted pairs either.
+    assert fails(
+        checker.singlequoting,
+        "'w0' and 'w1' and «a ‘x ‘y ‘z» end",
+        "“w0” and “w1” and «a ‘x ‘y ‘z» end",
+        "Expected guillemets (« »)",
+    )
+
+
+@mark.parametrize("language", ["fa", "fr", "vi"])
 @mark.parametrize(
     ("source", "target", "valid"),
     [
