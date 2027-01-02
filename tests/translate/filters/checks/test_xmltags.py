@@ -260,11 +260,22 @@ def test_xmltags_preserves_processing_instructions() -> None:
 
 def test_xmltags_moves_processing_instructions_with_their_parent() -> None:
     check = checks.StandardChecker().xmltags
-    first = '<a href="one"><?hint?><b>One</b></a>'
-    second = '<a href="two"><?hint?>Two</a>'
+    first = '<a href="one"><?first?><b>One</b></a>'
+    second = '<a href="two"><?second?>Two</a>'
     assert passes(check, first + second, second + first)
-    misplaced = '<a href="one"><b>One</b><?hint?></a>'
+    misplaced = '<a href="one"><b>One</b><?first?></a>'
     assert fails(check, first + second, second + misplaced, "Different XML tags")
+    swapped = second.replace("second", "first") + first.replace("first", "second")
+    assert fails(check, first + second, swapped, "Different XML tags")
+
+
+def test_xmltags_counts_siblings_around_processing_instructions() -> None:
+    check = checks.StandardChecker().xmltags
+    source = "<p><a><b>One</b></a><?hint?><i>Two</i></p>"
+    reordered = "<p><i>Deux</i><?hint?><a><b>Un</b></a></p>"
+    assert passes(check, source, reordered)
+    moved = "<p><?hint?><i>Deux</i><a><b>Un</b></a></p>"
+    assert fails(check, source, moved, "Different XML tags")
 
 
 @mark.parametrize("declaration", ['<?xml version="1.0"?>', "<!DOCTYPE p>"])
