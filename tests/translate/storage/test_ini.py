@@ -238,3 +238,26 @@ class TestINIStore(test_monolingual.TestMonolingualStore):
         store.serialize(out)
 
         assert out.getvalue() == b"[default]\n; comment\nkey=changed\nother=keep\n"
+
+
+def test_parse_cr_line_endings() -> None:
+    store = ini.inifile(BytesIO(b"[Section]\rkey = value\r"))
+    assert store.newline == "\r"
+    assert [(unit.getlocations(), unit.source) for unit in store.units] == [
+        (["[Section]key"], "value"),
+    ]
+
+    commented = ini.inifile(BytesIO(b"# comment\r[Section]\rkey = value\r"))
+    assert commented.newline == "\r"
+    assert [(unit.getlocations(), unit.source) for unit in commented.units] == [
+        (["[Section]key"], "value"),
+    ]
+
+    commented.units[0].target = "updated"
+    serialized = bytes(commented)
+    assert b"\n" not in serialized
+    assert b"\r" in serialized
+    reloaded = ini.inifile(BytesIO(serialized))
+    assert [(unit.getlocations(), unit.source) for unit in reloaded.units] == [
+        (["[Section]key"], "updated"),
+    ]

@@ -245,7 +245,8 @@ class inifile(base.TranslationStore):
             decoded = input
 
         self.newline = self._detect_newline(decoded)
-        self._inifile = _ToolkitINIConfig(StringIO(decoded), optionxformvalue=str)
+        normalized = decoded.replace("\r\n", "\n").replace("\r", "\n")
+        self._inifile = _ToolkitINIConfig(StringIO(normalized), optionxformvalue=str)
 
         for section in self._inifile:
             section_data = cast("INISection", self._inifile[section])
