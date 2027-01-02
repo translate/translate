@@ -34,7 +34,9 @@ Example:
 Following JSON dialects are supported
 
 * Plain JSON files.
-* i18next v3 & v4.
+* i18next v3 & v4
+  In v3, a key and its ``_plural`` counterpart form one translation unit in
+  either order. A lone ``_plural`` key remains a separate string.
   When the number of forms stays the same, v3 preserves the original plural
   suffixes even when a key is renamed, the locale is unknown, or its CLDR
   plural rules differ.
