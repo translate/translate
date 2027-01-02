@@ -800,6 +800,11 @@ class pounit(pocommon.pounit):
             add_prev_msgid_lines(lines, prefix, "msgid", self.prev_msgid)
             add_prev_msgid_lines(lines, prefix, "msgid_plural", self.prev_msgid_plural)
 
+        msgstr = self.msgstr
+        if self.hasplural() and not isinstance(msgstr, dict):
+            # Plural entries are only valid with an indexed msgstr
+            msgstr = {0: msgstr}
+
         lines = []
         lines.extend(self.othercomments)
         if self.isobsolete():
@@ -817,7 +822,7 @@ class pounit(pocommon.pounit):
                         "#~ msgid_plural", self.msgid_plural, self.msgid_pluralcomments
                     )
                 )
-            obsoletelines.append(self._getmsgpartstr("#~ msgstr", self.msgstr))
+            obsoletelines.append(self._getmsgpartstr("#~ msgstr", msgstr))
             for index, obsoleteline in enumerate(obsoletelines):
                 # We need to account for a multiline msgid or msgstr here
                 obsoletelines[index] = obsoleteline.replace('\n"', '\n#~ "')
@@ -843,7 +848,7 @@ class pounit(pocommon.pounit):
                     "msgid_plural", self.msgid_plural, self.msgid_pluralcomments
                 )
             )
-        lines.append(self._getmsgpartstr("msgstr", self.msgstr))
+        lines.append(self._getmsgpartstr("msgstr", msgstr))
         return "".join(lines)
 
     def getlocations(self):

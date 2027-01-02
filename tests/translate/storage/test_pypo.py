@@ -170,6 +170,17 @@ class TestPYPOUnit(test_po.TestPOUnit):
 
         assert unit.getlocations() == ["existing", "first", "new", "new"]
 
+    def test_makeobsolete_untranslated_plural(self) -> None:
+        """Tests that a plural unit without a target can be made obsolete."""
+        unit = self.UnitClass()
+        unit.source = ["Cow", "Cows"]
+        unit.makeobsolete()
+        assert str(unit).splitlines() == [
+            '#~ msgid "Cow"',
+            '#~ msgid_plural "Cows"',
+            '#~ msgstr[0] ""',
+        ]
+
     def test_plurals(self) -> None:
         """Tests that plurals are handled correctly."""
         unit = self.UnitClass("Cow")
