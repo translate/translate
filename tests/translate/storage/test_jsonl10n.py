@@ -116,6 +116,8 @@ def test_json_zero_unit_limit() -> None:
         (False, "True", True),
         (True, False, False),
         (False, True, True),
+        (True, 0, False),
+        (False, 1, True),
         (True, "maybe", "maybe"),
         (True, "", ""),
     ],

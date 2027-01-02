@@ -164,7 +164,8 @@ class BaseJsonUnit(base.DictUnit):
                     return True
                 if lowered == "false":
                     return False
-            return str(self.target)
+                return self.target
+            return bool(self.target)
         try:
             return self._type(self.target)
         except ValueError:
