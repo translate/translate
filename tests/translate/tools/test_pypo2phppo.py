@@ -6,6 +6,7 @@
 
 from io import BytesIO
 
+from translate.storage import po
 from translate.tools import pypo2phppo
 
 from ..convert import test_convert
@@ -88,6 +89,17 @@ msgstr "Café {0}"
 
         assert "charset=ISO-8859-1" in output
         assert 'msgstr "Café %1$s"' in output
+
+    def test_no_header_charset(self) -> None:
+        """Without a header in the input, the output is UTF-8 like its header says."""
+        inputstore = po.pofile(noheader=True, encoding="iso-8859-1")
+        inputstore.addsourceunit("Coffee").target = "Café"
+        outputfile = BytesIO()
+        pypo2phppo.pypo2phppo().convertstore(inputstore).serialize(outputfile)
+        output = outputfile.getvalue().decode("utf-8")
+
+        assert "charset=UTF-8" in output
+        assert 'msgstr "Café"' in output
 
 
 class TestPyPo2PhpPoCommand(test_convert.TestConvertCommand, TestPyPo2PhpPo):
