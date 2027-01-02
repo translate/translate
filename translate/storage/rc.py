@@ -59,17 +59,16 @@ from translate.storage import base
 _left_recursion_lock = Lock()
 
 
+_RC_ESCAPES = {"r": "\r", "n": "\n", "t": "\t", "\\": "\\"}
+
+
 def escape_to_python(string):
     """Unescape a given .rc string into a valid Python string."""
-    return (
-        re.sub(r'"\s*\\\n\s*"', "", string)  # xxx"\n"xxx line continuation
-        .replace("\\\n", "")  # backslash newline line continuation
-        .replace(r"\r", "\r")
-        .replace(r"\n", "\n")
-        .replace(r"\t", "\t")
-        .replace(r"\\", "\\")
-        .replace('""', '"')
-    )
+    string = re.sub(r'"\s*\\\n\s*"', "", string)  # xxx"\n"xxx line continuation
+    string = string.replace("\\\n", "")  # backslash newline line continuation
+    # One pass, so that the "t" after an escaped backslash is not read as a tab
+    string = re.sub(r"\\([rnt\\])", lambda match: _RC_ESCAPES[match[1]], string)
+    return string.replace('""', '"')
 
 
 def extract_text(values):

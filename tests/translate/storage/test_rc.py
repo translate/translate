@@ -133,6 +133,11 @@ second line"""
     )
 
 
+def test_escape_to_python_escaped_backslash() -> None:
+    path = r"C:\temp\new\readme.txt"
+    assert rc.escape_to_python(rc.escape_to_rc(path)) == path
+
+
 class TestRcFile:
     StoreClass = rc.rcfile
 
