@@ -554,6 +554,45 @@ author: John Smith
         unit_sources = self.get_translation_unit_sources(store)
         assert unit_sources == []
 
+    def test_standalone_br_does_not_swallow_following_block(self) -> None:
+        cases = [
+            (
+                "<br>\n> With the Cyber Resilience Act.\n",
+                ["With the Cyber Resilience Act."],
+                "<br>\n> (With the Cyber Resilience Act.)\n",
+            ),
+            (
+                "<br />\n> Quoted line.\n",
+                ["Quoted line."],
+                "<br />\n> (Quoted line.)\n",
+            ),
+            (
+                "<br>\nPlain text line.\n",
+                ["Plain text line."],
+                "<br>\n(Plain text line.)\n",
+            ),
+            (
+                "> <br>\n> Nested quote.\n",
+                ["Nested quote."],
+                "> <br>\n> (Nested quote.)\n",
+            ),
+            (
+                '<BR class="gap">\n> Uppercase br.\n',
+                ["Uppercase br."],
+                '<BR class="gap">\n> (Uppercase br.)\n',
+            ),
+            (
+                "<br>\n\n> Separated quote.\n",
+                ["Separated quote."],
+                "<br>\n\n> (Separated quote.)\n",
+            ),
+        ]
+        for src, expected_units, expected_output in cases:
+            with self.subTest(src=src):
+                store = self.parse(src)
+                assert self.get_translation_unit_sources(store) == expected_units
+                assert self.get_translated_output(store) == expected_output
+
     def test_block_quote(self) -> None:
         input = [
             "> # Foo\n",

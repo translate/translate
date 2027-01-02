@@ -24,6 +24,7 @@ ATX_HEADING = re.compile(
 )
 _LIST_MARKER = re.compile(r" *(?:\d{1,9}[.)]|[-+*])(?P<space>[ \t]*)")
 _REFERENCE_LABEL = re.compile(r"^[ \t]*\[((?:\\[\s\S]|[^\\\]])*)\]:")
+_STANDALONE_BR = re.compile(r"^<br(?:[ \t]+[^>]*)?[ \t]*/?>[ \t]*$", re.IGNORECASE)
 
 
 class _MarkdownParser(MarkdownIt):
@@ -143,6 +144,22 @@ def _capture_block(rule: RuleFuncBlockType) -> RuleFuncBlockType:
         return matched
 
     return capture
+
+
+def _capture_html_block(state: StateBlock, start: int, end: int, silent: bool) -> bool:
+    first = len(state.tokens)
+    matched = rules_block.html_block(state, start, end, silent)
+    if not matched or silent or first == len(state.tokens):
+        return matched
+    pos = state.bMarks[start] + state.tShift[start]
+    line_text = state.src[pos : state.eMarks[start]]
+    token = state.tokens[first]
+    if token.type == "html_block" and _STANDALONE_BR.fullmatch(line_text):
+        # Void <br> tags cannot wrap subsequent Markdown blocks.
+        token.map = [start, start + 1]
+        token.content = state.getLines(start, start + 1, state.blkIndent, True)
+        state.line = start + 1
+    return True
 
 
 def _capture_list(state: StateBlock, start: int, end: int, silent: bool) -> bool:
@@ -268,6 +285,11 @@ def _build_parser(block_only: bool) -> MarkdownIt:
         ("fence", rules_block.fence, ["paragraph", "reference", "blockquote", "list"]),
     ):
         parser.block.ruler.at(name, _capture_block(rule), {"alt": alt})
+    parser.block.ruler.at(
+        "html_block",
+        _capture_html_block,
+        {"alt": ["paragraph", "reference", "blockquote"]},
+    )
     parser.block.ruler.at(
         "list", _capture_list, {"alt": ["paragraph", "reference", "blockquote"]}
     )
