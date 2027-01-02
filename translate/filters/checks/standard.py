@@ -76,22 +76,74 @@ def _guillemet_checks(
         return None
 
     target = checker.filterwordswithpunctuation(checker.filterxml(target))
-    singles = helpers.countsmatch(expected, target, ("'", "''", "\\'"))
-    doubles = helpers.countsmatch(expected, target, ('"', '""', '\\"', "“", "”"))
-    if not any(mark in source for mark in '"“”'):
-        # Any replacement double quotes belong to the single quote check.
-        guillemets = helpers.countsmatch(expected, target, ("«", "»"))
-        return singles and doubles and guillemets, True
 
-    # A retained double quote pair can explain one missing guillemet pair.
-    # Assign any remaining discrepancy to singlequoting alone.
-    def extra_pairs(text: str) -> int:
-        return sum(text.count(mark) - expected.count(mark) for mark in '"“”') // 2
+    def verdicts(exp: str, tgt: str) -> tuple[bool, bool]:
+        singles = helpers.countsmatch(exp, tgt, ("'", "''", "\\'"))
+        doubles = helpers.countsmatch(exp, tgt, ('"', '""', '\\"', "“", "”"))
+        if not any(mark in source for mark in '"“”'):
+            # Any replacement double quotes belong to the single quote check.
+            guillemets = helpers.countsmatch(exp, tgt, ("«", "»"))
+            return singles and doubles and guillemets, True
 
-    retained = max(0, min(extra_pairs(source), extra_pairs(target)))
-    missing = expected.count("«") - target.count("«")
-    balanced = missing == expected.count("»") - target.count("»")
-    return singles and balanced and 0 <= missing <= retained, doubles
+        # A retained double quote pair can explain one missing guillemet
+        # pair. Assign any remaining discrepancy to singlequoting alone.
+        def extra_pairs(text: str) -> int:
+            return sum(text.count(mark) - exp.count(mark) for mark in '"“”') // 2
+
+        retained = max(0, min(extra_pairs(source), extra_pairs(tgt)))
+        missing = exp.count("«") - tgt.count("«")
+        balanced = missing == exp.count("»") - tgt.count("»")
+        return singles and balanced and 0 <= missing <= retained, doubles
+
+    result = verdicts(expected, target)
+    if result == (True, True):
+        return result
+
+    # A guillemet pair that was already present in the source can be
+    # rendered with curly quotes instead: a curly opening quote stands
+    # in for « and a curly closing quote for ». Recount with such marks
+    # credited as guillemets, up to the number of pre-existing pairs, so
+    # that pairs created by the conversion above are unaffected. The
+    # credit only adds passes: verdicts that already passed are kept.
+    preexisting = source.count("«")
+    if not preexisting or _has_inverted_quotes(target):
+        return result
+    credited_expected = expected
+    credited_target = target
+    for curly, guillemet in (("“", "«"), ("”", "»")):
+        credited_expected = credited_expected.replace(curly, guillemet, preexisting)
+        credited_target = credited_target.replace(curly, guillemet, preexisting)
+    credited_target = _credit_lone_single_openers(credited_target, preexisting)
+    if (credited_expected, credited_target) == (expected, target):
+        return result
+    credited = verdicts(credited_expected, credited_target)
+    return result[0] or credited[0], result[1] or credited[1]
+
+
+def _has_inverted_quotes(text: str) -> bool:
+    """Return True when a closing quote appears before its opening quote."""
+    balance = 0
+    for char in text:
+        if char in "«“":
+            balance += 1
+        elif char in "»”":
+            balance -= 1
+            if balance < 0:
+                return True
+    return False
+
+
+def _credit_lone_single_openers(text: str, budget: int) -> str:
+    """Credit a ‘ that no » closes as the opening quote of a guillemet pair."""
+    last_close = text.rfind("»")
+    chars = list(text)
+    for index, char in enumerate(chars):
+        if not budget:
+            break
+        if char == "‘" and index > last_close:
+            chars[index] = "«"
+            budget -= 1
+    return "".join(chars)
 
 
 class StandardChecker(TranslationChecker):

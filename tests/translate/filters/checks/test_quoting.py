@@ -231,6 +231,48 @@ def test_mixed_quoting(target: str, single_ok: bool, double_ok: bool) -> None:
 
 @mark.parametrize("language", ["fa", "fr", "vi"])
 @mark.parametrize(
+    ("source", "target"),
+    [
+        # A guillemet pair already present in the source is closed by a
+        # curly quote there; the translation closes it with a guillemet.
+        ("Save 'File' and «note”", "Save «File» and «note»"),
+        # The translation renders that pair with a curly opening quote.
+        ("Save 'File' and «note”", "Save «File» and “note»"),
+        # A nested pair inside a pre-existing guillemet pair is rendered
+        # with curly quotes.
+        ("Save 'File' and «A »B« C»", "Save «File» and «A “B” C»"),
+    ],
+)
+def test_preexisting_guillemet_pair(language: str, source: str, target: str) -> None:
+    """Test curly renderings of a guillemet pair present in the source."""
+    checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage=language))
+    assert passes(checker.singlequoting, source, target)
+    assert passes(checker.doublequoting, source, target)
+
+
+def test_preexisting_guillemet_pair_single_curly() -> None:
+    """Test a pre-existing pair rendered with a single curly quote."""
+    checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fa"))
+    assert passes(
+        checker.singlequoting, "Save 'File' and «note", "Save «File» and ‘note"
+    )
+    assert passes(
+        checker.doublequoting, "Save 'File' and «note", "Save «File» and ‘note"
+    )
+    # Pairs created by the conversion are not credited: rendering one
+    # with curly quotes still fails.
+    assert fails(checker.singlequoting, "Save 'File'", "Save ‘File’")
+    # Dropping the pre-existing pair still fails.
+    assert fails(checker.singlequoting, "Save 'File' and «note", "Save «File» and note")
+    # A curly opening quote closed by a guillemet does not render the
+    # pre-existing pair.
+    assert fails(
+        checker.singlequoting, "Save 'File' and «note", "Save ‘File» and «note"
+    )
+
+
+@mark.parametrize("language", ["fa", "fr", "vi"])
+@mark.parametrize(
     ("source", "target", "valid"),
     [
         ("the '_files' directory", "پوشهٔ 'ـپرونده‌ها'", False),
