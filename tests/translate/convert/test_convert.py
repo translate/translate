@@ -1,5 +1,6 @@
 import os
 import re
+import sys
 from io import BytesIO
 from itertools import chain
 from types import SimpleNamespace
@@ -10,6 +11,18 @@ from translate.convert import convert
 from translate.storage import po
 
 OPTION_RE = re.compile(r"^\s*-")
+
+
+class RecordingStdin:
+    """Standard input stand-in that records reads instead of blocking."""
+
+    def __init__(self) -> None:
+        self.readcount = 0
+        self.buffer = self
+
+    def read(self, *args, **kwargs) -> bytes:
+        self.readcount += 1
+        return b""
 
 
 class TestConvertCommand:
@@ -153,6 +166,22 @@ class TestConvertCommand:
 
 
 class TestArchiveConvertOptionParser:
+    def test_archive_output_names_stdin(self, monkeypatch) -> None:
+        monkeypatch.setattr(sys, "stdin", BytesIO(b"translated"))
+        seen = []
+
+        def processor(inputfile, outputfile, templatefile):
+            seen.append((inputfile.name, inputfile.read()))
+            return True
+
+        parser = convert.ArchiveConvertOptionParser(
+            {"po": ("txt", processor)}, archiveformats={(None, "output"): object}
+        )
+        parser.outputarchive = SimpleNamespace(openoutputfile=lambda path: BytesIO())
+        options = SimpleNamespace(input=None, output="result.oo", timestamp=False)
+        assert parser.processfile(processor, options, None, "entry.txt", None)
+        assert seen == [("<stdin>.po", b"translated")]
+
     def test_recursiveprocess_closes_input_archive(self, tmp_path) -> None:
         processed = []
 
@@ -228,3 +257,21 @@ msgstr "<br/>"
         )
 
         assert convert.should_output_store(store, 70) is False
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="requires named pipes")
+def test_timestamp_does_not_skip_fifo_input(tmp_path) -> None:
+    catalog = tmp_path / "input.po"
+    os.mkfifo(catalog)
+    template = tmp_path / "template.txt"
+    template.write_bytes(b"updated")
+    output = tmp_path / "output.txt"
+    output.write_bytes(b"stale")
+    os.utime(catalog, (1000, 1000))
+    os.utime(template, (1000, 1000))
+    os.utime(output, (2000, 2000))
+
+    parser = convert.ConvertOptionParser({"po": ("txt", convert.copytemplate)})
+    options = SimpleNamespace(input=catalog, timestamp=True)
+    assert parser._process_template(convert.copytemplate, options, output, template)
+    assert output.read_bytes() == b"updated"

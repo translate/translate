@@ -21,6 +21,29 @@ you to reorder commands ::
 
   moz2po -o <output> -i <input>
 
+Standard input
+--------------
+
+Use ``-`` in place of the input filename to read from a pipe. For example::
+
+  cat messages.json | json2po - messages.po
+  cat messages.yaml | yaml2po - messages.po
+
+A converter can infer the input format when it accepts a single concrete
+format. A converter with several input formats needs an explicit rule for
+standard input. For example, ``yaml2po`` accepts both ``.yaml`` and ``.yml`` and
+provides such a rule. If the format is ambiguous, use a filename with the
+appropriate extension.
+
+For Python callers, ``RecursiveOptionParser.openinputfile(options, None)``
+reads standard input to the end and returns a seekable binary stream named
+``<stdin>``. The converter adds the extension when it can infer a single
+format. Copying a template without input leaves standard input untouched.
+
+When converting one catalog against a directory of templates,
+``--timestamp`` can skip an output newer than both the catalog and its
+template. Standard input and named pipes always require conversion.
+
 .. _general_usage#error_reporting:
 
 Error Reporting

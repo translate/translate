@@ -99,8 +99,8 @@ class PO2AsciiDocOptionParser(convert.ConvertOptionParser):
         When a single PO file contains translations for multiple AsciiDoc files, this method
         iterates through all template files and applies the relevant translations to each.
         """
-        inputfile = self.openinputfile(options, options.input)
-        self.inputstore = po.pofile(inputfile)
+        with self.openinputfile(options, options.input) as inputfile:
+            self.inputstore = po.pofile(inputfile)
         templatefiles = self.recurse_template_files(options)
         self.ensurerecursiveoutputdirexists(options)
         progress_bar = ProgressBar(options.progress, templatefiles)
@@ -110,10 +110,9 @@ class PO2AsciiDocOptionParser(convert.ConvertOptionParser):
             fulloutputpath = os.path.join(options.output, outputpath)
             self.checkoutputsubdir(options, os.path.dirname(outputpath))
             try:
-                success = self.processfile(
+                success = self._process_template(
                     self.process_file_with_fixed_inputstore,
                     options,
-                    None,
                     fulloutputpath,
                     fulltemplatepath,
                 )

@@ -1,3 +1,4 @@
+import sys
 from io import BytesIO
 
 from translate.convert import po2tmx
@@ -23,6 +24,13 @@ class TestPO2TMX:
             comment=comment,
         )
         return outputfile.tmxfile  # ty:ignore[missing-attribute]
+
+    def test_stdin(self, monkeypatch, tmp_path) -> None:
+        output = tmp_path / "messages.tmx"
+        source = b'msgid "Hello"\nmsgstr "Hallo"\n'
+        monkeypatch.setattr(sys, "stdin", BytesIO(source))
+        po2tmx.main(["-i", "-", "-o", str(output), "-l", "af"])
+        assert tmx.tmxfile(BytesIO(output.read_bytes())).translate("Hello") == "Hallo"
 
     def test_basic(self) -> None:
         minipo = r"""# Afrikaans translation of program ABC
