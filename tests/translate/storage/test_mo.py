@@ -765,3 +765,42 @@ class TestMOFile(test_base.TestTranslationStore):
         store.parse(latin1_no_header)
         assert store.encoding == "ISO-8859-1"
         assert store.units[0].target == "été"
+
+    def test_parse_preserves_explicit_encoding_setter(self) -> None:
+        latin1_no_header = self._build_mo([(b"summer", b"\xe9t\xe9")])
+        utf8_with_header = self._build_mo(
+            [
+                (b"", b"Content-Type: text/plain; charset=UTF-8\n"),
+                (b"summer", "été".encode()),
+            ]
+        )
+        store = self.StoreClass()
+        store.encoding = "ISO-8859-1"
+        store.parse(latin1_no_header)
+        assert store.encoding == "ISO-8859-1"
+        assert store.units[0].target == "été"
+
+        store.units = []
+        store.parse(utf8_with_header)
+        assert store.encoding == "UTF-8"
+        store.encoding = "CHARSET"
+        store.units = []
+        store.parse(latin1_no_header)
+        assert store.encoding == "ISO-8859-1"
+        assert store.units[0].target == "été"
+
+    def test_parse_ignores_charset_placeholder_header(self) -> None:
+        placeholder_header = self._build_mo(
+            [
+                (b"", b"Content-Type: text/plain; charset=CHARSET\n"),
+                (b"hello", b"world"),
+            ]
+        )
+        store = self.StoreClass(placeholder_header)
+        assert store.encoding == "utf-8"
+        assert store.units[1].target == "world"
+
+        store_with_template = self.StoreClass()
+        store_with_template.updateheader(add=True)
+        reparsed = self.StoreClass(bytes(store_with_template))
+        assert reparsed.encoding == "utf-8"
