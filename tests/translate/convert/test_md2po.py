@@ -422,6 +422,21 @@ This text will also be translated.
         )
         assert "Welkom" not in units
 
+    def test_abbreviation_definitions_with_template(self) -> None:
+        """Each abbreviation expansion keeps its own template match."""
+        self.create_testfile("template.md", "*[A]: First\n*[B]: Second\n")
+        self.create_testfile("translated.md", "*[A]: Premier\n*[B]: Deuxieme\n")
+
+        self.run_command("translated.md", "output.po", template="template.md")
+
+        output = pofile()
+        with open(self.get_testfilename("output.po"), "rb") as handle:
+            output.parse(handle)
+        units = {
+            unit.source: unit.target for unit in output.units if not unit.isheader()
+        }
+        assert units == {"First": "Premier", "Second": "Deuxieme"}
+
     def test_markdown_with_template_complex(self):
         """Test md2po with template file for complex Markdown structure."""
         # Create template (source language)

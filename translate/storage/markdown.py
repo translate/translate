@@ -68,6 +68,19 @@ _EXPLICIT_HEADING_ID = re.compile(
 )
 
 
+def _abbreviation_definitions(source: str) -> list[tuple[str, str]]:
+    """Recognize a paragraph consisting only of Python-Markdown abbreviations."""
+    if not source.startswith("*["):
+        return []
+    definitions = []
+    for line in source.split("\n"):
+        match = re.fullmatch(r"(\*\[[^\]]+\]:[ \t]*)(.*)", line)
+        if not match:
+            return []
+        definitions.append((match[1], match[2]))
+    return definitions
+
+
 def _split_explicit_heading_id(text: str) -> tuple[str, str]:
     """Split a trailing explicit heading ID from translatable text."""
     match = _EXPLICIT_HEADING_ID.fullmatch(text)
@@ -804,8 +817,15 @@ class TranslatingMarkdownRenderer:
         start, end = node.map
         match node.type:
             case "paragraph":
-                self._current_docpath = self._build_docpath("p")
-                yield from self.span_to_lines(node[0].content, max_line_length)
+                docpath = self._build_docpath("p")
+                self._current_docpath = docpath
+                source = node[0].content
+                if definitions := _abbreviation_definitions(source):
+                    for index, (prefix, expansion) in enumerate(definitions, 1):
+                        self._current_docpath = f"{docpath}/abbr[{index}]"
+                        yield prefix + " ".join(self.span_to_lines(expansion, None))
+                else:
+                    yield from self.span_to_lines(source, max_line_length)
             case "heading":
                 yield from self.render_heading(node, max_line_length)
             case "html_block":
