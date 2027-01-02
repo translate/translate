@@ -273,6 +273,41 @@ msgstr[1] "%d articles"
             == f"{rewrite_func('This is a ')}%s{rewrite_func(' test, hooray.')}"
         )
 
+    def test_shell_variables(self) -> None:
+        postore = po.pofile(
+            b'#, sh-format\nmsgid "Test $name ${_branch2} $user2Name."\nmsgstr ""\n'
+        )
+        debug = podebug.podebug(rewritestyle="unicode")
+        output = debug.convertstore(postore)
+        assert output.units[0].target == "Ŧḗşŧ $name ${_branch2} $user2Name."
+
+    def test_shell_variables_in_markup(self) -> None:
+        postore = po.pofile(
+            b'#, sh-format\nmsgid "<a href=\\"$url\\">Test $name</a>"\nmsgstr ""\n'
+        )
+        output = podebug.podebug(rewritestyle="unicode").convertstore(postore)
+        assert output.units[0].target == '<a href="$url">Ŧḗşŧ $name</a>'
+
+    def test_shell_variables_in_addresses(self) -> None:
+        postore = po.pofile(
+            b'#, sh-format\nmsgid "Test https://example.org/$name.html '
+            b'/tmp/$user2.log $user@example.org"\nmsgstr ""\n'
+        )
+        output = podebug.podebug(rewritestyle="unicode").convertstore(postore)
+        assert output.units[0].target == (
+            "Ŧḗşŧ https://example.org/$name.html /tmp/$user2.log $user@example.org"
+        )
+
+    def test_shell_variables_in_translation(self) -> None:
+        postore = po.pofile(
+            b'#, sh-format\nmsgid "Hello $name"\nmsgstr "Test $name"\n\n'
+            b'#, no-sh-format\nmsgid "Test $name"\nmsgstr ""\n'
+        )
+        debug = podebug.podebug(rewritestyle="classified", preserveplaceholders=True)
+        output = debug.convertstore(postore)
+        assert output.units[0].target == "▮▮▮▮ $name"
+        assert output.units[1].target == "▮▮▮▮ $▮▮▮▮"
+
     def test_malformed_java_message_format_choice(self) -> None:
         postore = po.pofile(
             ('msgid "' + ("{0,choice,x{" * 100) + '"\nmsgstr ""\n').encode()

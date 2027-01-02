@@ -114,6 +114,10 @@ possible.
 Rewriting (style)
 =================
 
+For PO messages marked ``sh-format``, rewrites such as ``unicode`` preserve
+shell variables like ``$name`` and ``${name}`` even without
+``--preserveplaceholders``.
+
 The rewriting options are designed to change the target text in various ways
 (c.f. the various :doc:`rewriting styles <option_rewrite>` available).  This is
 mostly valuable for debugging English text.  The 'xxx' rewriter is useful in
