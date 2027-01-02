@@ -231,6 +231,113 @@ def test_mixed_quoting(target: str, single_ok: bool, double_ok: bool) -> None:
 
 @mark.parametrize("language", ["fa", "fr", "vi"])
 @mark.parametrize(
+    ("source", "target"),
+    [
+        # A guillemet pair already present in the source is closed by a
+        # curly quote there; the translation closes it with a guillemet.
+        ("Save 'File' and «note”", "Save «File» and «note»"),
+        # The translation renders that pair with a curly opening quote.
+        ("Save 'File' and «note”", "Save «File» and “note»"),
+        # A nested pair inside a pre-existing guillemet pair is rendered
+        # with curly quotes.
+        ("Save 'File' and «A »B« C»", "Save «File» and «A “B” C»"),
+    ],
+)
+def test_preexisting_guillemet_pair(language: str, source: str, target: str) -> None:
+    """Test curly renderings of a guillemet pair present in the source."""
+    checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage=language))
+    assert passes(checker.singlequoting, source, target)
+    assert passes(checker.doublequoting, source, target)
+
+
+def test_preexisting_guillemet_pair_single_curly() -> None:
+    """Test a pre-existing pair rendered with a single curly quote."""
+    checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage="fa"))
+    assert passes(
+        checker.singlequoting, "Save 'File' and «note", "Save «File» and ‘note"
+    )
+    assert passes(
+        checker.doublequoting, "Save 'File' and «note", "Save «File» and ‘note"
+    )
+    # Pairs created by the conversion are not credited: rendering one
+    # with curly quotes still fails.
+    assert fails(checker.singlequoting, "Save 'File'", "Save ‘File’")
+    # Dropping the pre-existing pair still fails.
+    assert fails(checker.singlequoting, "Save 'File' and «note", "Save «File» and note")
+    # A curly opening quote closed by a guillemet does not render the
+    # pre-existing pair.
+    assert fails(
+        checker.singlequoting, "Save 'File' and «note", "Save ‘File» and «note"
+    )
+
+
+@mark.parametrize("language", ["fa", "fr", "vi"])
+def test_preexisting_guillemet_pair_credit_scope(language: str) -> None:
+    """Test that the curly credit does not extend to converted pairs."""
+    checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage=language))
+    # The pre-existing pair is rendered with guillemets and the curly
+    # pair renders the pair created by the conversion: not credited.
+    assert fails(
+        checker.singlequoting,
+        "Use «existing» and 'one'",
+        "Use «existing» and “one”",
+        "Expected guillemets (« »)",
+    )
+    # The “ rendering of the pre-existing pair spends the shared
+    # budget, so the ‘ rendering of the converted pair is not credited.
+    assert fails(
+        checker.singlequoting,
+        "'one' and «note",
+        "“note» and ‘one",
+        "Expected guillemets (« »)",
+    )
+    assert passes(checker.doublequoting, "'one' and «note", "“note» and ‘one")
+    # Lone single quotes inside a pre-existing pair are no evidence:
+    # they do not fund curly renderings of converted pairs either.
+    assert fails(
+        checker.singlequoting,
+        "'w0' and 'w1' and «a ‘x ‘y ‘z» end",
+        "“w0” and “w1” and «a ‘x ‘y ‘z» end",
+        "Expected guillemets (« »)",
+    )
+
+
+@mark.parametrize("language", ["fa", "fr", "vi"])
+def test_preexisting_guillemet_pair_credit_per_pair(language: str) -> None:
+    """Test that the inside evidence is counted per guillemet pair."""
+    checker = checks.StandardChecker(checks.CheckerConfig(targetlanguage=language))
+    # A lone ‘ in one pre-existing pair and a lone ’ in another do not
+    # form an inner pair: they fund no curly rendering of the pairs
+    # created by the conversion.
+    assert fails(
+        checker.singlequoting,
+        "'w0' and «a ‘w1 b» and «a w2’ b» end",
+        "«w0» and “w1” and “w2” end",
+        "Expected guillemets (« »)",
+    )
+    assert passes(
+        checker.doublequoting,
+        "'w0' and «a ‘w1 b» and «a w2’ b» end",
+        "«w0» and “w1” and “w2” end",
+    )
+    # Several lone quotes split across pairs are no evidence either.
+    assert fails(
+        checker.singlequoting,
+        "'w0' and «a ‘x ‘y b» and «c x’ y’ d» end",
+        "«w0» and “x” and “y” end",
+        "Expected guillemets (« »)",
+    )
+    # A complete inner pair inside a single guillemet pair is
+    # evidence: it funds the curly rendering of the converted pair.
+    assert passes(
+        checker.singlequoting,
+        "'w0' and «a ‘w1’ b» end",
+        "“w0” and «a ‘w1’ b» end",
+    )
+
+
+@mark.parametrize("language", ["fa", "fr", "vi"])
+@mark.parametrize(
     ("source", "target", "valid"),
     [
         ("the '_files' directory", "پوشهٔ 'ـپرونده‌ها'", False),
