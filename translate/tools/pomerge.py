@@ -51,15 +51,15 @@ def mergestores(
         isinstance(store1, pypo.pofile) and isinstance(store2, pypo.pofile)
     ):
         raise ValueError("--keep-missing requires Python PO stores")
-    po_units = (
-        {
-            _po_merge_key(unit): unit
-            for unit in store1.units
-            if not (unit.isheader() or unit.isblank())
-        }
-        if keep_missing
-        else {}
-    )
+    po_units = {}
+    if keep_missing:
+        for unit in store1.units:
+            if unit.isheader() or unit.isblank():
+                continue
+            key = _po_merge_key(unit)
+            # A message can return to the template alongside its archived copy.
+            if key not in po_units or not unit.isobsolete():
+                po_units[key] = unit
     obsolete = {}
     for unit2 in store2.units:
         if unit2.isheader():
@@ -83,8 +83,7 @@ def mergestores(
             missing = store1.UnitClass(unit2.source)
             # KDE metadata embedded in the source must survive either comment policy.
             missing.msgctxt = unit2.msgctxt.copy()
-            if not mergecomments:
-                missing.msgidcomments = unit2.msgidcomments.copy()
+            missing.msgidcomments = unit2.msgidcomments.copy()
             missing.msgid_pluralcomments = unit2.msgid_pluralcomments.copy()
             missing.merge(unit2, overwrite=True, comments=mergecomments)
             missing.makeobsolete()
@@ -99,6 +98,10 @@ def mergestores(
                 continue
             if not mergefuzzy and unit2.isfuzzy():
                 continue
+            if keep_missing and unit2.msgidcomments:
+                # Equal KDE contexts can wrap differently after a round trip.
+                # Align the fragments so merge() won't append them as new comments.
+                unit1.msgidcomments = unit2.msgidcomments.copy()
             unit1.merge(unit2, overwrite=True, comments=mergecomments)
     # Appending invalidates the template's index, so finish lookups first.
     for unit in obsolete.values():

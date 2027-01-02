@@ -272,6 +272,50 @@ msgstr "Ouvrir"
             assert archived.target == "Ouvrir"
             assert ("# Translator note" in template) == (comments == "yes")
 
+    def test_keep_missing_wrapped_kde_context(self) -> None:
+        snippet = b'msgid ""\n"_: long "\n"context\\n"\n"Open"\nmsgstr "Ouvrir"\n'
+        template = b'msgid "Other"\nmsgstr "Autre"\n'
+        for _ in range(2):
+            output = BytesIO()
+            assert pomerge.mergestore(
+                BytesIO(snippet), output, BytesIO(template), keep_missing=True
+            )
+            template = output.getvalue()
+            _, archived = pypo.pofile(template).units
+            assert archived.isobsolete()
+            assert not archived.isfuzzy()
+            assert archived.getid() == pypo.pofile(snippet).units[0].getid()
+            assert archived.target == "Ouvrir"
+
+    def test_keep_missing_prefers_active_entry(self) -> None:
+        snippet = b'msgid "Open"\nmsgstr "Ouvrir"\n'
+        template = b'msgid "Open"\nmsgstr ""\n\n#~ msgid "Open"\n#~ msgstr "Ouvert"\n'
+        output = BytesIO()
+        assert pomerge.mergestore(
+            BytesIO(snippet), output, BytesIO(template), keep_missing=True
+        )
+        active, archived = pypo.pofile(output.getvalue()).units
+        assert not active.isobsolete()
+        assert active.target == "Ouvrir"
+        assert archived.isobsolete()
+        assert archived.target == "Ouvert"
+
+    def test_keep_missing_distinguishes_kde_contexts(self) -> None:
+        template = b'msgid ""\n"_: verb\\n"\n"Open"\nmsgstr ""\n'
+        snippet = (
+            b'msgid ""\n"_: verb\\n"\n"Open"\nmsgstr "Ouvrir"\n\n'
+            b'msgid ""\n"_: adjective\\n"\n"Open"\nmsgstr "Ouvert"\n'
+        )
+        output = BytesIO()
+        assert pomerge.mergestore(
+            BytesIO(snippet), output, BytesIO(template), keep_missing=True
+        )
+        active, archived = pypo.pofile(output.getvalue()).units
+        assert not active.isobsolete()
+        assert active.target == "Ouvrir"
+        assert archived.isobsolete()
+        assert archived.target == "Ouvert"
+
     def test_keep_missing_matches_kde_context_across_line_endings(self) -> None:
         snippet = b'msgid ""\n"_: action\\n"\n"Open"\nmsgstr "Ouvrir"\n'
         template = snippet.replace(b"Ouvrir", b"").replace(b"\n", b"\r\n")
