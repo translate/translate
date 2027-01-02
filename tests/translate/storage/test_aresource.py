@@ -2116,3 +2116,22 @@ class TestCMPResourceFile(test_monolingual.TestMonolingualStore):
 </resources>
 """
         )
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (r'"foo\\" bar', ("foo\\ bar", False, True)),
+        (r'"a\\" "b"', ("a\\ b", False, False)),
+        (r'"a\"b"', ('a"b', False, False)),
+        (r'"a\\\"b"', ('a\\"b', False, False)),
+        (r'a\\"b"c', (r"a\bc", True, True)),
+        (r'""', ("", False, False)),
+    ],
+)
+def test_quoted_string_trailing_backslashes(
+    raw: str, expected: tuple[str, bool, bool]
+) -> None:
+    parser = aresource.DecodingXMLParser(raw)
+    assert parser.process_string(raw) == expected
+    assert not parser.inside_quoted
