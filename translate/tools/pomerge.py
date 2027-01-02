@@ -40,7 +40,8 @@ def _po_merge_key(unit: pypo.pounit) -> tuple[str | None, str | None, str]:
     """Distinguish absent contexts from explicitly empty ones."""
     context = unit.getpreviouscontext() if unit.msgctxt else None
     kde_context = unit.msgidcomment if unit.msgidcomments else None
-    return context, kde_context, unit.source
+    # Gettext identifies a plural entry by its singular msgid.
+    return context, kde_context, str(unit.source)
 
 
 def mergestores(
@@ -80,17 +81,9 @@ def mergestores(
                 not mergefuzzy and unit2.isfuzzy()
             ):
                 continue
-            missing = store1.UnitClass(unit2.source)
-            # KDE metadata embedded in the source must survive either comment policy.
-            missing.msgctxt = unit2.msgctxt.copy()
-            missing.msgidcomments = unit2.msgidcomments.copy()
-            missing.msgid_pluralcomments = unit2.msgid_pluralcomments.copy()
-            missing.merge(unit2, overwrite=True, comments=mergecomments)
-            missing.makeobsolete()
-            # Detached units use LF, including for comments kept on obsolete entries.
-            for comments in (missing.othercomments, missing.typecomments):
-                comments[:] = [rstripeol(line) + store1.newline for line in comments]
-            obsolete[_po_merge_key(unit2)] = missing
+            key = _po_merge_key(unit2)
+            if key not in obsolete or not unit2.isobsolete():
+                obsolete[key] = unit2
         elif unit1 is None:
             logger.error("The template does not contain the following unit:\n%s", unit2)
         else:
@@ -104,8 +97,18 @@ def mergestores(
                 unit1.msgidcomments = unit2.msgidcomments.copy()
             unit1.merge(unit2, overwrite=True, comments=mergecomments)
     # Appending invalidates the template's index, so finish lookups first.
-    for unit in obsolete.values():
-        store1.addunit(unit)
+    for unit2 in obsolete.values():
+        missing = store1.UnitClass(unit2.source)
+        # KDE metadata embedded in the source must survive either comment policy.
+        missing.msgctxt = unit2.msgctxt.copy()
+        missing.msgidcomments = unit2.msgidcomments.copy()
+        missing.msgid_pluralcomments = unit2.msgid_pluralcomments.copy()
+        missing.merge(unit2, overwrite=True, comments=mergecomments)
+        missing.makeobsolete()
+        # Detached units use LF, including for comments kept on obsolete entries.
+        for comments in (missing.othercomments, missing.typecomments):
+            comments[:] = [rstripeol(line) + store1.newline for line in comments]
+        store1.addunit(missing)
     return store1
 
 

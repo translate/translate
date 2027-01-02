@@ -305,6 +305,33 @@ msgstr "Ouvrir"
             == b'msgid ""\n"_: long context\\n"\n"Open"\nmsgstr "Ouvrir"\n'
         )
 
+    @pytest.mark.parametrize("active_first", [True, False])
+    def test_keep_missing_archives_active_input(self, active_first: bool) -> None:
+        active = 'msgid "Open"\nmsgstr "Ouvrir"\n'
+        old = '#~ msgid "Open"\n#~ msgstr "Ouvert"\n'
+        entries = (active, old) if active_first else (old, active)
+        output = self.mergestore(
+            'msgid "Other"\nmsgstr "Autre"\n', "\n".join(entries), keep_missing=True
+        )
+        _, archived = output.units
+        assert archived.isobsolete()
+        assert archived.target == "Ouvrir"
+
+    def test_keep_missing_matches_changed_plural(self) -> None:
+        template = (
+            'msgctxt "count"\nmsgid "file"\nmsgid_plural "all files"\n'
+            'msgstr[0] ""\nmsgstr[1] ""\n'
+        )
+        snippet = (
+            'msgctxt "count"\nmsgid "file"\nmsgid_plural "files"\n'
+            'msgstr[0] "fichier"\nmsgstr[1] "fichiers"\n'
+        )
+        (merged,) = self.mergestore(template, snippet, keep_missing=True).units
+        assert not merged.isobsolete()
+        assert merged.isfuzzy()
+        assert merged.source.strings == ["file", "all files"]
+        assert merged.target.strings == ["fichier", "fichiers"]
+
     def test_keep_missing_prefers_active_entry(self) -> None:
         snippet = b'msgid "Open"\nmsgstr "Ouvrir"\n'
         template = b'msgid "Open"\nmsgstr ""\n\n#~ msgid "Open"\n#~ msgstr "Ouvert"\n'
