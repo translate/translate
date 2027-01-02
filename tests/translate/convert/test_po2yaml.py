@@ -89,6 +89,63 @@ config:
 """
         assert expected_output == self._convert_to_string(input_string, template_string)
 
+    def test_keeps_boolean_and_integer_types(self) -> None:
+        """Booleans and integers stay unquoted unless they are translated."""
+        input_string = """
+#: title
+msgid "My Blog"
+msgstr "Mon blog"
+
+#: draft
+msgid "False"
+msgstr ""
+
+#: comments
+msgid "True"
+msgstr "True"
+
+#: limit
+msgid "0"
+msgstr ""
+
+#: answer
+msgid "True"
+msgstr "Vrai"
+
+#: retries
+msgid "0"
+msgstr "1"
+
+#: sizes->[0]
+msgid "10"
+msgstr ""
+
+#: sizes->[1]
+msgid "large"
+msgstr "grand"
+"""
+        template_string = """title: My Blog
+draft: false
+comments: true
+limit: 0
+answer: true
+retries: 0
+sizes:
+- 10
+- large
+"""
+        expected_output = """title: Mon blog
+draft: false
+comments: true
+limit: 0
+answer: Vrai
+retries: '1'
+sizes:
+- 10
+- grand
+"""
+        assert expected_output == self._convert_to_string(input_string, template_string)
+
     def test_keeps_float_next_to_translated_numeric_key(self) -> None:
         input_string = """
 #: 404->title
@@ -484,6 +541,91 @@ msgstr "Bonjour !"
   version: 2.1
   greeting: Bonjour !
   updated: 2026-01-15
+"""
+        assert expected_output == self._convert_to_string(input_string, template_string)
+
+    def test_keeps_boolean_and_integer_types(self) -> None:
+        """Booleans and integers stay unquoted unless they are translated."""
+        input_string = """msgid ""
+msgstr ""
+"Language: fr\\n"
+
+#: title
+msgid "My Blog"
+msgstr "Mon blog"
+
+#: draft
+msgid "False"
+msgstr ""
+
+#: comments
+msgid "True"
+msgstr "True"
+
+#: limit
+msgid "0"
+msgstr ""
+
+#: answer
+msgid "True"
+msgstr "Vrai"
+
+#: retries
+msgid "0"
+msgstr "1"
+
+#: sizes->[0]
+msgid "10"
+msgstr ""
+
+#: sizes->[1]
+msgid "large"
+msgstr "grand"
+"""
+        template_string = """en:
+  title: My Blog
+  draft: false
+  comments: true
+  limit: 0
+  answer: true
+  retries: 0
+  sizes:
+  - 10
+  - large
+"""
+        expected_output = """fr:
+  title: Mon blog
+  draft: false
+  comments: true
+  limit: 0
+  answer: Vrai
+  retries: '1'
+  sizes:
+  - 10
+  - grand
+"""
+        assert expected_output == self._convert_to_string(input_string, template_string)
+
+    def test_plural_translation_of_integer(self) -> None:
+        """A plural is kept even if its first form equals the template integer."""
+        input_string = """msgid ""
+msgstr ""
+"Language: en\\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\\n"
+
+#: count
+msgid "1"
+msgid_plural "many"
+msgstr[0] "1"
+msgstr[1] "several"
+"""
+        template_string = """en:
+  count: 1
+"""
+        expected_output = """en:
+  count:
+    one: '1'
+    other: several
 """
         assert expected_output == self._convert_to_string(input_string, template_string)
 
