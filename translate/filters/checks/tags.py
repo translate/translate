@@ -95,6 +95,19 @@ def intuplelist(pair: TagProperty, patterns: list[TagProperty]) -> TagProperty:
     return pair
 
 
+# Ignore spacing between declaration fields, preserving whitespace in quoted values.
+_declaration_token = re.compile(r"""'[^']*'|"[^"]*"|[^\s='"]+|[='"]""")
+
+
+def _declaration_signature(match: str) -> str:
+    end = "?>" if match.startswith("<?") else ">"
+    fields = _declaration_token.findall(match[2 : -len(end)])
+    normalized = (
+        repr(field[1:-1]) if field.startswith(("'", '"')) else field for field in fields
+    )
+    return match[:2] + " ".join(normalized) + end
+
+
 def tagproperties(matches: list[str], ignore: list[TagProperty]) -> list[TagProperty]:
     """
     Returns all the properties in the XML/HTML tag string as (tagname,
@@ -111,6 +124,8 @@ def tagproperties(matches: list[str], ignore: list[TagProperty]) -> list[TagProp
             properties.append(("![CDATA[", None, None))
             continue
         if match.startswith(("<?", "<!")):
+            if re.match(r"<(?:\?xml|!DOCTYPE)\s", match):
+                match = _declaration_signature(match)
             properties.append((match, None, None))
             continue
         tag = tagname(match)

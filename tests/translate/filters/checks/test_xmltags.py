@@ -278,6 +278,28 @@ def test_xmltags_counts_siblings_around_processing_instructions() -> None:
     assert fails(check, source, moved, "Different XML tags")
 
 
+@mark.parametrize(
+    ("original", "equivalent", "changed"),
+    [
+        ('<?xml version="1.0"?>', "<?xml  version = '1.0' ?>", '<?xml version="1.1"?>'),
+        ("<!DOCTYPE p>", "<!DOCTYPE   p  >", "<!DOCTYPE q>"),
+        (
+            '<!DOCTYPE p SYSTEM "a  b">',
+            "<!DOCTYPE p SYSTEM 'a  b'>",
+            '<!DOCTYPE p SYSTEM "a b">',
+        ),
+    ],
+)
+def test_xmltags_compares_declaration_fields(
+    original: str, equivalent: str, changed: str
+) -> None:
+    check = checks.StandardChecker().xmltags
+    source = f"{original}<p>Hello</p>"
+    assert passes(check, source, f"{equivalent}<p>Bonjour</p>")
+    assert fails(check, source, f"{changed}<p>Bonjour</p>")
+    assert fails(check, source, f"<p>Bonjour</p>{equivalent}")
+
+
 @mark.parametrize("declaration", ['<?xml version="1.0"?>', "<!DOCTYPE p>"])
 def test_xmltags_preserves_document_prolog_position(declaration: str) -> None:
     check = checks.StandardChecker().xmltags
