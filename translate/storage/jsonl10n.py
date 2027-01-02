@@ -155,6 +155,17 @@ class BaseJsonUnit(base.DictUnit):
     def converttarget(self):
         if self.target is None:
             return None
+        if self._type is bool:
+            if isinstance(self.target, bool):
+                return self.target
+            if isinstance(self.target, str):
+                lowered = self.target.strip().lower()
+                if lowered == "true":
+                    return True
+                if lowered == "false":
+                    return False
+                return self.target
+            return bool(self.target)
         try:
             return self._type(self.target)
         except ValueError:

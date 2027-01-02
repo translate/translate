@@ -107,6 +107,37 @@ def test_json_zero_unit_limit() -> None:
 
 
 @mark.parametrize(
+    ("initial", "target", "expected"),
+    [
+        (True, "false", False),
+        (True, "False", False),
+        (True, " false ", False),
+        (False, "true", True),
+        (False, "True", True),
+        (True, False, False),
+        (False, True, True),
+        (True, 0, False),
+        (False, 1, True),
+        (True, "maybe", "maybe"),
+        (True, "", ""),
+    ],
+)
+def test_boolean_unit_converttarget(initial, target, expected) -> None:
+    unit = jsonl10n.BaseJsonUnit(initial)
+    unit.target = target
+    assert unit.converttarget() == expected
+    assert type(unit.converttarget()) is type(expected)
+
+
+def test_boolean_json_round_trip() -> None:
+    store = jsonl10n.JsonFile('{"enabled": true, "disabled": false}')
+    store.units[0].target = "false"
+    store.units[1].target = "True"
+    parsed = json.loads(bytes(store).decode("utf-8"))
+    assert parsed == {"enabled": False, "disabled": True}
+
+
+@mark.parametrize(
     ("store_class", "source"),
     [
         (
