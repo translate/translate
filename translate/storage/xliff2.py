@@ -373,7 +373,14 @@ class Xliff2File(XliffFile[Xliff2Unit]):
 
     def removeunit(self, unit: Xliff2Unit) -> None:
         """Remove a segment, and its enclosing unit if no segments remain."""
-        base.TranslationStore.removeunit(self, unit)
+        # Units compare by text, so list.remove() could drop another equal unit.
+        index = next((i for i, item in enumerate(self.units) if item is unit), None)
+        if index is None:
+            raise ValueError("unit is not in list")
+        del self.units[index]
+        self.remove_unit_from_index(unit)
+        self._indexes_ready = False
+        unit._store = None
         unit_element = unit.xmlelement.getparent()
         if unit_element is not None:
             has_other_segments = any(

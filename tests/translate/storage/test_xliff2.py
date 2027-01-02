@@ -1168,6 +1168,22 @@ class TestXLIFF2file(test_base.TestTranslationStore):
         assert reloaded.units[0].getid() == "u1"
         assert reloaded.units[0].source == "New text"
 
+    def test_removeunit_keeps_equal_unit(self) -> None:
+        """Removing one of two units with the same text keeps the other one."""
+        store = xliff2.Xliff2File()
+        first = store.addsourceunit("Same")
+        first.setid("u1")
+        second = store.addsourceunit("Same")
+        second.setid("u2")
+
+        store.removeunit(second)
+
+        assert store.units == [first]
+        assert store.units[0] is first
+        output = bytes(store).decode()
+        assert '<unit id="u1">' in output
+        assert '<unit id="u2">' not in output
+
     def test_removeunit_updates_auto_segment_id_and_rejects_foreign_unit(self) -> None:
         """Removing an unnamed segment updates remaining IDs; foreign units raise ValueError."""
         xliff2_content = f"""<?xml version="1.0" encoding="UTF-8"?>
@@ -1188,11 +1204,17 @@ class TestXLIFF2file(test_base.TestTranslationStore):
         assert store.findid("u1::segment-1") is store.units[0]
         assert store.findid("u1::segment-2") is store.units[1]
 
-        foreign = xliff2.Xliff2Unit("Foreign")
-        foreign.setid("u1")
-        with pytest.raises(ValueError, match="not in list"):
-            store.removeunit(foreign)
+        before = bytes(store)
+        other = xliff2.Xliff2File()
+        # The second unit is equal to one in the store, but is not the same object.
+        for source in ("Foreign", "First."):
+            foreign = other.addsourceunit(source)
+            foreign.setid("u1")
+            with pytest.raises(ValueError, match="not in list"):
+                store.removeunit(foreign)
+            assert foreign in other.units
         assert len(store.units) == 2
+        assert bytes(store) == before
 
         store.removeunit(store.units[0])
         assert store.findid("u1::segment-1") is None
