@@ -132,7 +132,7 @@ from __future__ import annotations
 import re
 from codecs import BOM_UTF16_LE, BOM_UTF32_LE, iterencode
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Self, TypeVar
 
 from lxml import etree
@@ -1406,6 +1406,7 @@ class _ParseState:
 
     unit: propunit
     in_multiline_value: bool = False
+    key_parts: list[str] = field(default_factory=list)
     in_multiline_comment: bool = False
     was_header: bool = False
     unit_start_line: int = 1
@@ -1456,10 +1457,13 @@ class propfile(base.TranslationStore):
             text = ""
         state = _ParseState(unit=self.UnitClass("", self.personality.name))
 
-        for linenum, line in enumerate(text.split("\n"), start=1):
+        lines = text.split("\n")
+        for linenum, line in enumerate(lines, start=1):
             line = rstripeol(line)
             if state.in_multiline_value:
                 self._append_multiline_value(state, line, linenum)
+            elif state.key_parts:
+                self._append_multiline_key(state, line, linenum)
             elif self._is_comment_line(state, line):
                 self._consume_comment_line(state, line)
             elif not line.strip():
@@ -1467,6 +1471,8 @@ class propfile(base.TranslationStore):
             else:
                 self._consume_entry_line(state, line, linenum)
         # see if there is a leftover one...
+        if state.key_parts:
+            self._consume_entry_line(state, "".join(state.key_parts), len(lines))
         if state.in_multiline_value or any(state.unit.comments):
             self._finalize_current_unit(state)
 
@@ -1542,10 +1548,16 @@ class propfile(base.TranslationStore):
         line, ismissing = self._strip_missing_marker(line)
         line, inline_comments = self._strip_inline_comments(line)
         state.unit.delimiter, delimiter_pos = self.personality.find_delimiter(line)
-        state.unit.missing = ismissing
+        state.unit.missing = state.unit.explicitly_missing or ismissing
         self._add_inline_comments(state, inline_comments)
 
         if delimiter_pos == -1:
+            if issubclass(self.personality, DialectJava) and is_line_continuation(line):
+                # With nothing before the backslash, the entry starts on the next
+                # line, which can still be a comment or blank.
+                if key_part := line[:-1].lstrip():
+                    state.key_parts.append(key_part)
+                return
             state.unit.name = self.personality.key_strip(line)
             state.unit.value = ""
             state.unit.delimiter = ""
@@ -1562,6 +1574,21 @@ class propfile(base.TranslationStore):
 
         state.unit.value = self.personality.value_strip(value_part)
         self._finalize_current_unit(state, linenum + 1)
+
+    def _append_multiline_key(
+        self, state: _ParseState, line: str, linenum: int
+    ) -> None:
+        line = line.lstrip()
+        # Look for the delimiter in the new part only, as the key can be long.
+        if (
+            is_line_continuation(line)
+            and self.personality.find_delimiter(line)[1] == -1
+        ):
+            state.key_parts.append(line[:-1])
+            return
+        line = "".join([*state.key_parts, line])
+        state.key_parts.clear()
+        self._consume_entry_line(state, line, linenum)
 
     def _append_multiline_value(
         self, state: _ParseState, line: str, linenum: int
