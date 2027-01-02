@@ -25,7 +25,7 @@ import re
 
 # Read names up to a markup delimiter, including namespace prefixes.
 _name = r"""[^\s/<>=!?"']"""
-tagname_re = re.compile(rf"<\s*(/?{_name}*).*?(/)?\s*>", re.DOTALL)
+tagname_re = re.compile(rf"<\s*(/?{_name}*).*?(/)?\s*>\Z", re.DOTALL)
 
 # We allow escaped quotes, probably for old escaping style of OOo helpcontent
 # TODO: remove escaped strings once usage is audited
@@ -33,11 +33,35 @@ property_re = re.compile(
     rf"""\s({_name}+)\s*=\s*((\\?".*?\\?")|(\\?'.*?\\?'))""", re.DOTALL
 )
 
-# The whole tag
-tag_re = re.compile(r"<[^>]+>")
+# Comments, CDATA and processing instructions have their own terminators.
+# Only ordinary tags need attribute quoting to protect a literal >.
+tag_re = re.compile(
+    r"<!--.*?-->|<!\[CDATA\[.*?\]\]>|<\?.*?\?>|"
+    r"""<(?:[^<>"']|"[^"]*"|'[^']*')+>""",
+    re.DOTALL,
+)
 
 TagProperty = tuple[str | None, str | None, str | None]
 _Tag = tuple[TagProperty, ...]
+
+_HTML_VOID_ELEMENTS = frozenset(
+    {
+        "area",
+        "base",
+        "br",
+        "col",
+        "embed",
+        "hr",
+        "img",
+        "input",
+        "link",
+        "meta",
+        "param",
+        "source",
+        "track",
+        "wbr",
+    }
+)
 
 
 def tagname(string: str) -> str:
@@ -71,6 +95,19 @@ def intuplelist(pair: TagProperty, patterns: list[TagProperty]) -> TagProperty:
     return pair
 
 
+# Ignore spacing between declaration fields, preserving whitespace in quoted values.
+_declaration_token = re.compile(r"""'[^']*'|"[^"]*"|[^\s='"]+|[='"]""")
+
+
+def _declaration_signature(match: str) -> str:
+    end = "?>" if match.startswith("<?") else ">"
+    fields = _declaration_token.findall(match[2 : -len(end)])
+    normalized = (
+        repr(field[1:-1]) if field.startswith(("'", '"')) else field for field in fields
+    )
+    return match[:2] + " ".join(normalized) + end
+
+
 def tagproperties(matches: list[str], ignore: list[TagProperty]) -> list[TagProperty]:
     """
     Returns all the properties in the XML/HTML tag string as (tagname,
@@ -80,6 +117,17 @@ def tagproperties(matches: list[str], ignore: list[TagProperty]) -> list[TagProp
     properties: list[TagProperty] = []
 
     for match in matches:
+        if match.startswith("<!--"):
+            properties.append(("!--", None, None))
+            continue
+        if match.startswith("<![CDATA["):
+            properties.append(("![CDATA[", None, None))
+            continue
+        if match.startswith(("<?", "<!")):
+            if re.match(r"<(?:\?xml|!DOCTYPE)\s", match):
+                match = _declaration_signature(match)
+            properties.append((match, None, None))
+            continue
         tag = tagname(match)
         properties += [(tag, None, None)]
         # Now we isolate the attribute pairs.
@@ -95,43 +143,50 @@ def tagproperties(matches: list[str], ignore: list[TagProperty]) -> list[TagProp
 
 
 def match_reordered_tags(source: list[_Tag], target: list[_Tag]) -> bool:
-    """Compare tag sequences while allowing structurally identical siblings to move."""
+    """Compare tag trees while allowing sibling subtrees to move."""
     if source == target:
         return True
-    if [tag[0] for tag in source] != [tag[0] for tag in target]:
-        return False
 
-    shapes: dict[tuple[str, tuple[int, ...]], int] = {}
-    subtrees: dict[tuple[int, _Tag, tuple[int, ...]], int] = {}
+    subtrees: dict[tuple[_Tag, tuple[int, ...], int | None], int] = {}
 
     def signature(tags: list[_Tag]) -> tuple[int, ...] | None:
-        # Walk backwards so HTML void tags and unmatched openings can be
-        # treated as leaves while matching the surrounding opening and closing tags.
-        nodes: list[tuple[int, int]] = []
+        # Walk backwards to match closing tags while treating void elements
+        # and self-closing tags as leaves.
+        nodes: list[int] = []
         closing_tags: list[tuple[str, int]] = []
-        for tag in reversed(tags):
+        for index, tag in enumerate(reversed(tags)):
             name = tag[0][0] or ""
-            children: list[tuple[int, int]] = []
-            if name.startswith("/"):
+            children: list[int] = []
+            position = None
+            if name.startswith("<!"):
+                # Declarations keep their document position.
+                position = index
+            elif name.startswith("<?"):
+                # Each completed sibling occupies one slot regardless of its depth.
+                position = len(nodes) - (closing_tags[-1][1] if closing_tags else 0)
+            elif name.startswith("/"):
                 closing_tags.append((name[1:], len(nodes)))
             elif closing_tags and name == closing_tags[-1][0]:
                 _, start = closing_tags.pop()
                 children = nodes[start:]
                 del nodes[start:]
+            elif (
+                name not in {"", "!--", "![CDATA["}
+                and not name.endswith("/")
+                and name.lower() not in _HTML_VOID_ELEMENTS
+            ):
+                # An unmatched opening can be an implicit parent in HTML.
+                return None
 
-            # Keep child tag shapes in order and compare complete subtrees
-            # within that shape, so a declaration moves with its descendants.
-            shape = (name, tuple(child_shape for child_shape, _ in children))
-            shape_id = shapes.setdefault(shape, len(shapes))
-            subtree = (shape_id, tag, tuple(sorted(child for _, child in children)))
-            subtree_id = subtrees.setdefault(subtree, len(subtrees))
-            nodes.append((shape_id, subtree_id))
+            # Word order can change in translation. Sort siblings, keeping each
+            # element's full name, attributes and descendants together.
+            subtree = (tag, tuple(sorted(children)), position)
+            nodes.append(subtrees.setdefault(subtree, len(subtrees)))
 
-        # A stray closing tag makes the structure ambiguous. In this case
-        # only an exact match of normalized tags is accepted.
+        # A stray closing tag also makes the structure ambiguous.
         if closing_tags:
             return None
-        return tuple(sorted(subtree_id for _, subtree_id in nodes))
+        return tuple(sorted(nodes))
 
     source_signature = signature(source)
     return source_signature is not None and source_signature == signature(target)

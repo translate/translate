@@ -206,6 +206,120 @@ def test_xmltags_reordering_preserves_attributes_and_counts(translated: str) -> 
     assert fails(checks.StandardChecker().xmltags, source, translated)
 
 
+@mark.parametrize("wrapper", ["{}", "<p>{}</p>"])
+def test_xmltags_allows_reordered_siblings_with_different_names(wrapper: str) -> None:
+    check = checks.StandardChecker().xmltags
+    source = wrapper.format(
+        'Press <item type="keycode">F6</item> for <emph>Tools</emph>.'
+    )
+    target = wrapper.format(
+        'Pour <emph>Outils</emph>, tapez <item type="keycode">F6</item>.'
+    )
+    assert passes(check, source, target)
+    assert fails(check, source, target.replace("keycode", "command"))
+
+
+@mark.parametrize("quote", ['"', "'"])
+def test_xmltags_reordering_checks_attributes_after_quoted_greater_than(
+    quote: str,
+) -> None:
+    check = checks.StandardChecker().xmltags
+    link = f'<a title={quote}A > B{quote} href="one">Help</a>'
+    source = f"<p>{link}<em>Menu</em></p>"
+    reordered = f"<p><em>Menu</em>{link}</p>"
+    assert passes(check, source, reordered)
+    assert fails(check, source, reordered.replace("one", "two"))
+    assert fails(check, source, reordered.replace(' href="one"', ""))
+
+
+def test_xmltags_reordering_preserves_self_closing_tag_with_quoted_gt() -> None:
+    check = checks.StandardChecker().xmltags
+    source = '<p><item title="A > B"/><em>Menu</em></p>'
+    reordered = '<p><em>Menu</em><item title="A > B"/></p>'
+    assert passes(check, source, reordered)
+    assert fails(check, source, reordered.replace("/>", ">"))
+
+
+@mark.parametrize("markup", ["<!-- {} -->", "<![CDATA[{}]]>"])
+def test_xmltags_treats_comment_and_cdata_contents_as_text(markup: str) -> None:
+    check = checks.StandardChecker().xmltags
+    source = "<p>" + markup.format('Don\'t >\n<a href="one">') + "<b>Next</b></p>"
+    target = "<p>" + markup.format('Ne pas >\n<a href="two">') + "<b>Suite</b></p>"
+    assert passes(check, source, target)
+    assert fails(check, source, "<p><b>Suite</b></p>")
+
+
+def test_xmltags_preserves_processing_instructions() -> None:
+    check = checks.StandardChecker().xmltags
+    instruction = "<?hint Don't treat > as the terminator?>"
+    source = f"<p>{instruction}Hello</p>"
+    assert passes(check, source, f"<p>{instruction}Bonjour</p>")
+    assert fails(check, source, "<p>Bonjour</p>", "Different XML tags")
+    assert fails(check, source, source.replace("hint", "other"))
+
+
+def test_xmltags_moves_processing_instructions_with_their_parent() -> None:
+    check = checks.StandardChecker().xmltags
+    first = '<a href="one"><?first?><b>One</b></a>'
+    second = '<a href="two"><?second?>Two</a>'
+    assert passes(check, first + second, second + first)
+    misplaced = '<a href="one"><b>One</b><?first?></a>'
+    assert fails(check, first + second, second + misplaced, "Different XML tags")
+    swapped = second.replace("second", "first") + first.replace("first", "second")
+    assert fails(check, first + second, swapped, "Different XML tags")
+
+
+def test_xmltags_counts_siblings_around_processing_instructions() -> None:
+    check = checks.StandardChecker().xmltags
+    source = "<p><a><b>One</b></a><?hint?><i>Two</i></p>"
+    reordered = "<p><i>Deux</i><?hint?><a><b>Un</b></a></p>"
+    assert passes(check, source, reordered)
+    moved = "<p><?hint?><i>Deux</i><a><b>Un</b></a></p>"
+    assert fails(check, source, moved, "Different XML tags")
+
+
+@mark.parametrize(
+    ("original", "equivalent", "changed"),
+    [
+        ('<?xml version="1.0"?>', "<?xml  version = '1.0' ?>", '<?xml version="1.1"?>'),
+        ("<!DOCTYPE p>", "<!DOCTYPE   p  >", "<!DOCTYPE q>"),
+        (
+            '<!DOCTYPE p SYSTEM "a  b">',
+            "<!DOCTYPE p SYSTEM 'a  b'>",
+            '<!DOCTYPE p SYSTEM "a b">',
+        ),
+    ],
+)
+def test_xmltags_compares_declaration_fields(
+    original: str, equivalent: str, changed: str
+) -> None:
+    check = checks.StandardChecker().xmltags
+    source = f"{original}<p>Hello</p>"
+    assert passes(check, source, f"{equivalent}<p>Bonjour</p>")
+    assert fails(check, source, f"{changed}<p>Bonjour</p>")
+    assert fails(check, source, f"<p>Bonjour</p>{equivalent}")
+
+
+@mark.parametrize("declaration", ['<?xml version="1.0"?>', "<!DOCTYPE p>"])
+def test_xmltags_preserves_document_prolog_position(declaration: str) -> None:
+    check = checks.StandardChecker().xmltags
+    source = f"{declaration}<p>Hello</p>"
+    assert passes(check, source, f"{declaration}<p>Bonjour</p>")
+    assert fails(check, source, f"<p>Bonjour</p>{declaration}", "Different XML tags")
+    assert passes(
+        check,
+        f"{declaration}<p><a/><b/></p>",
+        f"{declaration}<p><b/><a/></p>",
+    )
+
+
+def test_xmltags_reordering_preserves_implicit_html_parents() -> None:
+    check = checks.StandardChecker().xmltags
+    source = '<ul><li id="a"><b>x</b><li id="b">y</ul>'
+    assert passes(check, source, '<ul><li id="a"><b>z</b><li id="b">w</ul>')
+    assert fails(check, source, '<ul><li id="a">x<li id="b"><b>y</b></ul>')
+
+
 def test_xmltags_reordering_preserves_nesting() -> None:
     """Keep rejecting changed tag structure."""
     assert fails(
