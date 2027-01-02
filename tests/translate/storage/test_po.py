@@ -160,6 +160,20 @@ class TestPOUnit(test_base.TestTranslationUnit):
             unit.target = ["ki", "ni ki"]
         assert not unit.hasplural()
 
+    @mark.parametrize("target", ["", "Koei"])
+    def test_plural_source_without_plural_target(self, target: str) -> None:
+        """Tests that a plural entry always has an indexed msgstr."""
+        unit = self.UnitClass("Cow")
+        if target:
+            unit.target = target
+        unit.source = ["Cow", "Cows"]
+
+        assert str(unit).splitlines() == [
+            'msgid "Cow"',
+            'msgid_plural "Cows"',
+            f'msgstr[0] "{target}"',
+        ]
+
     def test_wrapping_bug(self) -> None:
         """This tests for a wrapping bug that existed at some stage."""
         unit = self.UnitClass("")

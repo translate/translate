@@ -158,15 +158,7 @@ class pounit(base.TranslationUnit):
 
     def set_state_n(self, value) -> None:
         super().set_state_n(value)
-        has_target = False
-        if self.hasplural():
-            for string in self.target.strings:
-                if string:
-                    has_target = True
-                    break
-        else:
-            has_target = bool(self.target)
-        if has_target:
+        if self.target:
             isfuzzy = (
                 self.STATE[self.S_FUZZY][0] <= value < self.STATE[self.S_FUZZY][1]
                 or self.STATE[self.S_FUZZY_OBSOLETE][0]
