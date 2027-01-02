@@ -298,6 +298,12 @@ msgstr "Ouvrir"
         )
         assert template.units[0].target == "Ouvrir"
         assert template.units[0].msgidcomments == original
+        output = BytesIO()
+        template.serialize(output)
+        assert (
+            output.getvalue()
+            == b'msgid ""\n"_: long context\\n"\n"Open"\nmsgstr "Ouvrir"\n'
+        )
 
     def test_keep_missing_prefers_active_entry(self) -> None:
         snippet = b'msgid "Open"\nmsgstr "Ouvrir"\n'
