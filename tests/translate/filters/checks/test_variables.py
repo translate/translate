@@ -1,6 +1,6 @@
 """Tests for the variables check, per project configuration."""
 
-from tests.translate.filters.checks.helpers import fails_serious, passes
+from tests.translate.filters.checks.helpers import fails, fails_serious, passes
 from translate.filters import checks
 
 
@@ -226,4 +226,41 @@ def test_variables_ios() -> None:
         ioschecker.variables,
         "Downloading %1$@ at %2$@ speed",
         "Downloading at %2$@ speed the file %$1@",
+    )
+
+
+def test_variables_reordered_and_repeated_counts() -> None:
+    """Tests that reordered and repeated variables compare by count."""
+    checker = checks.StandardChecker()
+    checker.config.varmatches = [("%(", ")s")]
+    assert passes(checker.variables, "%(a)s %(b)s", "%(b)s %(a)s")
+    assert fails(
+        checker.variables,
+        "%(a)s",
+        "%(a)s %(b)s",
+        "Added variables: %(b)s",
+    )
+    assert fails(
+        checker.variables,
+        "%(a)s %(b)s",
+        "%(b)s %(a)s %(c)s",
+        "Added variables: %(c)s",
+    )
+    assert fails_serious(
+        checker.variables,
+        "%(a)s",
+        "%(b)s",
+        "Do not translate: %(a)s",
+    )
+    assert fails_serious(
+        checker.variables,
+        "%(a)s %(a)s",
+        "%(a)s %(b)s",
+        "Do not translate: %(a)s",
+    )
+    assert fails(
+        checker.variables,
+        "%(a)s",
+        "%(a)s %(a)s",
+        "Added variables: %(a)s",
     )
