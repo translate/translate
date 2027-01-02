@@ -115,6 +115,19 @@ Recibiches unha invitación para unirte!"""
         assert store.units[0].source == "True"
         assert bytes(store) == b'foo = "True"\n'
 
+    def test_dates(self) -> None:
+        """Dates and times are not translatable and stay as they are."""
+        content = """title = "Hello"
+date = 2026-01-02
+start = 2026-01-02T10:00:00Z
+opens = 08:30:00
+"""
+        store = self.StoreClass()
+        store.parse(content)
+        assert [unit.source for unit in store.units] == ["Hello"]
+        store.units[0].target = "Ahoj"
+        assert bytes(store).decode() == content.replace("Hello", "Ahoj")
+
     def test_integer(self) -> None:
         store = self.StoreClass()
         store.parse("foo = 1")

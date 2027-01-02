@@ -101,7 +101,7 @@ Non-Conformance
 The following are not yet supported:
 
 * Inline tables with nested structures
-* Date and time values (parsed as strings)
+* Translating date and time values (they are kept as they are)
 * Mixed content arrays (only string arrays are localized)
 
 

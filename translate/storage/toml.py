@@ -21,6 +21,7 @@ r"""Class that manages TOML data files for translation."""
 from __future__ import annotations
 
 import uuid
+from datetime import date, time
 from typing import IO, TYPE_CHECKING, Any
 
 from tomlkit import TOMLDocument, document, loads
@@ -212,7 +213,8 @@ class TOMLFile(base.DictStore[TOMLUnit]):
                 yield from self._flatten(
                     v, prev.extend("index", k), parent_map=data, key=k
                 )
-        elif data is None:
+        elif data is None or isinstance(data, (date, time)):
+            # Dates and times are not translatable; left as is in the output.
             pass
         else:
             raise ValueError(
