@@ -1345,6 +1345,12 @@ msgstr "Monde"
         assert store.encoding == "utf-8"
         assert store.units[1].target == "é"
 
+        mixed_no_charset = b'msgid "\xd7\xbd"\nmsgstr "Jos\xe9"\n'
+        store = self.poparse(mixed_no_charset)
+        assert store.encoding == "utf-8"
+        assert store.units[0].source == "\u00d7\u00bd"
+        assert store.units[0].target == "Jos\u00e9"
+
     def test_non_header_first_unit_ignores_charset(self) -> None:
         """Test charset= text outside a PO header does not switch decoder."""
         coffee_utf8 = "café".encode()

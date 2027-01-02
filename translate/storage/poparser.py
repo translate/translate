@@ -445,6 +445,10 @@ def parse_header(parse_state: PoParseState, store: pofile) -> pounit | None:
     if charset is None:
         # Keep the compatibility fallback active when no charset is declared.
         store._encoding = "utf-8"
+        if parse_state._encoding_fallback_used:
+            # Reparse consistently when an earlier line decoded as UTF-8 before fallback.
+            parse_state.set_encoding(parse_state._current_encoding)
+            return parse_unit(parse_state)
         return first_unit
 
     # Configure store
