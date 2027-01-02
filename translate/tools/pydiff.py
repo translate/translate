@@ -224,7 +224,7 @@ class FileDiffer:
 
     def writediff(self, outfile) -> None:
         """Writes the actual diff to the given file."""
-        validfiles = True
+        fromfiledate = tofiledate = None
         if os.path.exists(self.fromfile):
             with open(self.fromfile) as fh:
                 self.from_lines = fh.readlines()
@@ -237,7 +237,6 @@ class FileDiffer:
             fromfiledate = 0
         else:
             outfile.write(f"{self.fromfile}: No such file or directory\n")
-            validfiles = False
         if os.path.exists(self.tofile):
             with open(self.tofile) as fh:
                 self.to_lines = fh.readlines()
@@ -250,8 +249,7 @@ class FileDiffer:
             tofiledate = 0
         else:
             outfile.write(f"{self.tofile}: No such file or directory\n")
-            validfiles = False
-        if not validfiles:
+        if fromfiledate is None or tofiledate is None:
             return
         fromfiledate = time.ctime(fromfiledate)
         tofiledate = time.ctime(tofiledate)
