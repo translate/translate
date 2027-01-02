@@ -83,12 +83,22 @@ class PoParseState:
         # Currently used encoding, start with UTF-8 if not provided and
         # fall back to iso-8859-1 on decoding error.
         self._current_encoding = encoding if encoding is not None else "utf-8"
+        self._encoding_fallback_used = False
         self.read_line()
         self.UnitClass = UnitClass
 
     def finalize_encoding(self, encoding: str) -> bool:
         """Finalize encoding detection and check whether restart is needed."""
-        if encoding == self._current_encoding:
+        if self._encoding_fallback_used:
+            return False
+        try:
+            same_encoding = (
+                codecs.lookup(encoding).name
+                == codecs.lookup(self._current_encoding).name
+            )
+        except LookupError:
+            return False
+        if same_encoding:
             self.encoding = encoding
             return True
         return False
@@ -105,6 +115,10 @@ class PoParseState:
                 error_line=self.charset_line,
             ) from error
         self.encoding = encoding
+        self._current_encoding = encoding
+        self._encoding_fallback_used = False
+        self.charset_lineno = 0
+        self.charset_line = ""
         self.next_line = ""
         self.lineno = 0
         self.eof = False
@@ -143,6 +157,7 @@ class PoParseState:
                     if self._current_encoding == "utf-8" and self.encoding is None:
                         # Fall-back to single byte encoding for compatibility reasons
                         self._current_encoding = "iso-8859-1"
+                        self._encoding_fallback_used = True
                         self.next_line = next_line.decode(self._current_encoding)
                     else:
                         raise
@@ -402,9 +417,11 @@ def parse_unit(parse_state: PoParseState, unit: pounit | None = None) -> pounit 
     return None
 
 
-def get_header_charset(unit: pounit) -> str:
+def _extract_header_charset(unit: pounit) -> str | None:
     if (
-        isinstance(unit.msgstr, list)
+        not unit.obsolete
+        and unit.isheader()
+        and isinstance(unit.msgstr, list)
         and unit.msgstr
         and isinstance(unit.msgstr[0], str)
     ):
@@ -412,15 +429,27 @@ def get_header_charset(unit: pounit) -> str:
         charset_match = re.search(r"charset=\s*([^\s\n]+)", unit.target)
         if charset_match and (charset := charset_match.group(1)) != "CHARSET":
             return charset
+    return None
+
+
+def get_header_charset(unit: pounit) -> str:
     # fallback to utf-8
-    return "utf-8"
+    return _extract_header_charset(unit) or "utf-8"
 
 
 def parse_header(parse_state: PoParseState, store: pofile) -> pounit | None:
     first_unit = parse_unit(parse_state)
     if first_unit is None:
         return None
-    charset = get_header_charset(first_unit)
+    charset = _extract_header_charset(first_unit)
+    if charset is None:
+        # Keep the compatibility fallback active when no charset is declared.
+        store._encoding = "utf-8"
+        if parse_state._encoding_fallback_used:
+            # Reparse consistently when an earlier line decoded as UTF-8 before fallback.
+            parse_state.set_encoding(parse_state._current_encoding)
+            return parse_unit(parse_state)
+        return first_unit
 
     # Configure store
     store._encoding = charset

@@ -6,7 +6,7 @@ from pytest import mark, raises
 
 from translate.__version__ import sver
 from translate.misc.multistring import multistring
-from translate.storage import pypo
+from translate.storage import poparser, pypo
 
 from . import test_po
 
@@ -1265,3 +1265,143 @@ msgstr "Monde"
 
         # Obsolete unit should start at line 11
         assert pofile.units[2].line_number == 11
+
+    def test_non_utf8_charset_restart(self) -> None:
+        """Test restarting parsing when header declares a non-UTF-8 charset."""
+        latin1 = (
+            b'msgid ""\nmsgstr ""\n'
+            b'"Content-Type: text/plain; charset=ISO-8859-1\\n"\n\n'
+            b'msgid "summer"\nmsgstr "\xe9t\xe9"\n'
+        )
+        store = self.poparse(latin1)
+        assert store.encoding == "ISO-8859-1"
+        assert store.units[1].target == "été"
+
+        latin2 = (
+            b'msgid ""\nmsgstr ""\n'
+            b'"Content-Type: text/plain; charset=ISO-8859-2\\n"\n\n'
+            b'msgid "hello"\nmsgstr "cz\xea\xb6\xe6"\n'
+        )
+        store = self.poparse(latin2)
+        assert store.encoding == "ISO-8859-2"
+        assert store.units[1].target == "część"
+
+    def test_non_utf8_comment_before_koi8_header(self) -> None:
+        """Test non-UTF-8 comments before header do not lock KOI8-R decoding to Latin-1."""
+        raw = (
+            "# \xd0\xd2\xc9\xd7\xc5\xd4\n"
+            'msgid ""\nmsgstr ""\n'
+            '"Content-Type: text/plain; charset=KOI8-R\\n"\n\n'
+            'msgid "hello"\nmsgstr "\xd0\xd2\xc9\xd7\xc5\xd4"\n'
+        ).encode("latin-1")
+        store = self.poparse(raw)
+        assert store.encoding == "KOI8-R"
+        assert store.units[1].target == "привет"
+
+    def test_utf8_uppercase_charset_avoids_restart(self, monkeypatch) -> None:
+        """Test charset=UTF-8 matches initial utf-8 codec without restarting."""
+        calls = 0
+        original = poparser.PoParseState.set_encoding
+
+        def counted_set_encoding(state, encoding: str) -> None:
+            nonlocal calls
+            calls += 1
+            original(state, encoding)
+
+        monkeypatch.setattr(poparser.PoParseState, "set_encoding", counted_set_encoding)
+        posource = (
+            b'msgid ""\nmsgstr ""\n'
+            b'"Content-Type: text/plain; charset=UTF-8\\n"\n\n'
+            b'msgid "hello"\nmsgstr "bonjour"\n'
+        )
+        store = self.poparse(posource)
+        assert store.encoding == "UTF-8"
+        assert store.units[1].target == "bonjour"
+        assert calls == 0
+
+    def test_invalid_charset_raises_parse_error(self) -> None:
+        """Test an unsupported charset still raises PoParseError."""
+        posource = (
+            b'msgid ""\nmsgstr ""\n'
+            b'"Content-Type: text/plain; charset=INVALID-CHARSET\\n"\n\n'
+            b'msgid "hello"\nmsgstr "bonjour"\n'
+        )
+        with raises(poparser.PoParseError, match="Unsupported charset"):
+            self.poparse(posource)
+
+    def test_mid_header_fallback_forces_restart(self) -> None:
+        """Test mixed UTF-8/Latin-1 header decoding restarts under ISO-8859-1."""
+        posource = (
+            b'msgid ""\nmsgstr ""\n'
+            b'"Project-Id-Version: \xd7\xbd\\n"\n'
+            b'"Last-Translator: Jos\xe9\\n"\n'
+            b'"Content-Type: text/plain; charset=ISO-8859-1\\n"\n\n'
+            b'msgid "hello"\nmsgstr "Jos\xe9"\n'
+        )
+        store = self.poparse(posource)
+        assert store.encoding == "ISO-8859-1"
+        assert "Project-Id-Version: \u00d7\u00bd\n" in store.units[0].target
+        assert "Last-Translator: Jos\u00e9\n" in store.units[0].target
+        assert store.units[1].target == "Jos\u00e9"
+
+    def test_headerless_latin1_preserves_fallback(self) -> None:
+        """Test headerless Latin-1 input keeps compatibility fallback active."""
+        store = self.poparse(b'msgid "a"\nmsgstr "\xe9"\n')
+        assert store.encoding == "utf-8"
+        assert store.units[0].target == "é"
+
+        header_no_charset = (
+            b'msgid ""\nmsgstr ""\n'
+            b'"Last-Translator: Jos\xe9\\n"\n\n'
+            b'msgid "a"\nmsgstr "\xe9"\n'
+        )
+        store = self.poparse(header_no_charset)
+        assert store.encoding == "utf-8"
+        assert "Last-Translator: José\n" in store.units[0].target
+        assert store.units[1].target == "é"
+
+        ascii_then_latin1 = (
+            b'msgid "first"\nmsgstr "ok"\n\nmsgid "second"\nmsgstr "\xe9"\n'
+        )
+        store = self.poparse(ascii_then_latin1)
+        assert store.encoding == "utf-8"
+        assert store.units[1].target == "é"
+
+        mixed_no_charset = b'msgid "\xd7\xbd"\nmsgstr "Jos\xe9"\n'
+        store = self.poparse(mixed_no_charset)
+        assert store.encoding == "utf-8"
+        assert store.units[0].source == "\u00d7\u00bd"
+        assert store.units[0].target == "Jos\u00e9"
+
+    def test_non_header_first_unit_ignores_charset(self) -> None:
+        """Test charset= text outside a PO header does not switch decoder."""
+        coffee_utf8 = "café".encode()
+        headerless = (
+            b'msgid "setting"\n'
+            b'msgstr "Use charset=ISO-8859-1 for this setting"\n\n'
+            b'msgid "coffee"\nmsgstr "' + coffee_utf8 + b'"\n'
+        )
+        store = self.poparse(headerless)
+        assert store.encoding == "utf-8"
+        assert poparser.get_header_charset(store.units[0]) == "utf-8"
+        assert store.units[1].target == "café"
+
+        with_context = (
+            b'msgctxt "meta"\n'
+            b'msgid ""\n'
+            b'msgstr "Content-Type: text/plain; charset=ISO-8859-1\\n"\n\n'
+            b'msgid "coffee"\nmsgstr "' + coffee_utf8 + b'"\n'
+        )
+        store = self.poparse(with_context)
+        assert store.encoding == "utf-8"
+        assert store.units[1].target == "café"
+
+        obsolete_header = (
+            b'#~ msgid ""\n'
+            b'#~ msgstr ""\n'
+            b'#~ "Content-Type: text/plain; charset=ISO-8859-1\\n"\n\n'
+            b'msgid "coffee"\nmsgstr "' + coffee_utf8 + b'"\n'
+        )
+        store = self.poparse(obsolete_header)
+        assert store.encoding == "utf-8"
+        assert store.units[1].target == "café"
